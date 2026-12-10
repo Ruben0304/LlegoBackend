@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Llegó · Plan de remediación unificado</title>
+<style>
+:root{
+  --bg:#0f1115;--panel:#171a21;--panel2:#1d212a;--line:#2a2f3a;--text:#e8eaf0;--mute:#9aa3b2;
+  --p0:#ff5d5d;--p1:#ffb04a;--p2:#5aa9ff;--ok:#38d39f;--acc:#8b7bff;
+  --radius:14px;
+}
+@media (prefers-color-scheme:light){
+  :root{--bg:#f5f6f9;--panel:#fff;--panel2:#f0f2f7;--line:#dde1ea;--text:#171a21;--mute:#5d6676;
+  --p0:#d92d2d;--p1:#c77700;--p2:#1d6fd6;--ok:#12906a;--acc:#5b49e6}
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif}
+a{color:var(--acc)}
+.wrap{max-width:1100px;margin:0 auto;padding:0 20px 80px}
+header.hero{padding:48px 0 26px}
+.eyebrow{color:var(--acc);font-weight:600;letter-spacing:.08em;text-transform:uppercase;font-size:12px}
+h1{font-size:clamp(28px,5vw,42px);line-height:1.1;margin:8px 0 10px;letter-spacing:-.02em}
+.sub{color:var(--mute);max-width:70ch;margin:0}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:26px 0 14px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px}
+.stat b{display:block;font-size:30px;line-height:1.1;letter-spacing:-.02em}
+.stat span{color:var(--mute);font-size:13px}
+.stat.p0 b{color:var(--p0)}.stat.p1 b{color:var(--p1)}.stat.p2 b{color:var(--p2)}.stat.ok b{color:var(--ok)}
+.progress{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px}
+.bar{height:10px;border-radius:99px;background:var(--panel2);overflow:hidden;margin-top:8px}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--acc),var(--ok));transition:width .3s}
+nav.toolbar{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--line);padding:12px 0;margin:22px 0 18px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.chip{border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:99px;padding:6px 13px;font-size:13px;cursor:pointer;font-family:inherit}
+.chip:hover{border-color:var(--acc)}
+.chip.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.search{flex:1;min-width:200px;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:99px;padding:8px 14px;font:inherit}
+.lbl{color:var(--mute);font-size:12px;text-transform:uppercase;letter-spacing:.06em;margin-right:2px}
+section.group{margin:34px 0}
+section.group>h2{display:flex;align-items:center;gap:10px;font-size:22px;margin:0 0 4px;letter-spacing:-.01em}
+.tag{font-size:12px;font-weight:700;border-radius:8px;padding:3px 9px;color:#fff}
+.tag.p0{background:var(--p0)}.tag.p1{background:var(--p1)}.tag.p2{background:var(--p2)}
+.group>p{color:var(--mute);margin:0 0 14px}
+.card{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--c);border-radius:var(--radius);padding:14px 16px;margin:10px 0;display:grid;grid-template-columns:auto 1fr;gap:12px}
+.card.p0{--c:var(--p0)}.card.p1{--c:var(--p1)}.card.p2{--c:var(--p2)}
+.card.done{opacity:.5}.card.done h3{text-decoration:line-through}
+.card input{width:20px;height:20px;margin-top:3px;accent-color:var(--ok);cursor:pointer}
+.card h3{margin:0 0 6px;font-size:16px;line-height:1.35}
+.meta{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.pill{font-size:11.5px;border-radius:99px;padding:2px 9px;background:var(--panel2);border:1px solid var(--line);color:var(--mute)}
+.pill.ver{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 45%,var(--line))}
+.pill.unv{color:var(--p1);border-color:color-mix(in srgb,var(--p1) 45%,var(--line))}
+.pill.proj{color:var(--text)}
+.card p{margin:4px 0;color:var(--mute);font-size:14px}
+.card p b{color:var(--text);font-weight:600}
+code{font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:1px 6px;word-break:break-all}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px;margin:12px 0}
+.box h3{margin:0 0 8px}
+.box ul{margin:6px 0 0;padding-left:20px;color:var(--mute)}
+.box li{margin:4px 0}.box li b{color:var(--text)}
+.order{counter-reset:o;list-style:none;padding:0;margin:0}
+.order li{counter-increment:o;display:flex;gap:12px;padding:10px 0;border-bottom:1px dashed var(--line)}
+.order li:before{content:counter(o);flex:none;width:26px;height:26px;border-radius:50%;background:var(--acc);color:#fff;font-weight:700;display:grid;place-items:center;font-size:13px}
+.empty{color:var(--mute);text-align:center;padding:30px;border:1px dashed var(--line);border-radius:var(--radius)}
+footer{color:var(--mute);font-size:13px;margin-top:40px}
+@media print{nav.toolbar,.card input{display:none}body{background:#fff;color:#000}.card,.stat,.box,.progress{break-inside:avoid;border-color:#ccc}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <div class="eyebrow">Llegó · 9 de noviembre de 2026</div>
+  <h1>Plan de remediación unificado</h1>
+  <p class="sub">Lo que falta del plan anterior (verificado contra el código) junto con los hallazgos de la auditoría adversarial y de las pruebas de flujo en local. La wallet se eliminó y Stripe y QvaPay se comentaron el 9 de noviembre: eso cierra 7 tareas y añade #67 a #72. Backend y los cinco clientes. Tu avance se guarda en este navegador.</p>
+  <div class="stats" id="stats"></div>
+  <div class="progress"><div class="row" style="justify-content:space-between"><b id="ptext">0 de 0 resueltas</b><span id="ppct" style="color:var(--mute)">0%</span></div><div class="bar"><i id="pbar"></i></div></div>
+</header>
+
+<nav class="toolbar">
+  <div class="row">
+    <input class="search" id="q" type="search" placeholder="Buscar: webhook, wallet, LlegoApk…">
+  </div>
+  <div class="row" style="margin-top:8px" id="filters"></div>
+</nav>
+
+<main id="main"></main>
+
+<section class="group" id="estado">
+  <h2>Estado de implementación (9 nov, noche)</h2>
+  <div class="box"><p>48 hechas, 6 parciales, 11 pendientes de 65. Las hechas vienen marcadas. Backend: suite completa sin fallos nuevos. <b>Las apps no se han compilado ni probado.</b> Nada está desplegado ni commiteado.</p>
+  <ul><li><b>#3</b> parcial: Backend hecho (código de un solo uso). Faltan las apps: llamar a POST /apple/exchange.</li><li><b>#17</b> parcial: Reintento de Redis hecho. Falta probar en staging que el edge sobrescribe X-Real-IP.</li><li><b>#26</b> parcial: Verifica host, HTTPS, paquete y versión. Falta el checksum: desplegar el backend, regenerar el schema y decidir un hash único o uno por arquitectura.</li><li><b>#40</b> parcial: El print global usa os.Logger. Falta sacar xcuserdata, apollo-ios-cli y settings.local.json del índice de git.</li><li><b>#48</b> parcial: Guard de última sucursal en backend hecho. El cliente no cambió: no hay código muerto claro.</li><li><b>#67</b> parcial: Script de informe de saldos hecho. Falta decidir qué hacer con ellos.</li></ul></div>
+</section>
+
+<section class="group" id="cerradas">
+  <h2>Cerradas por la retirada de wallet, Stripe y QvaPay</h2>
+  <p>Ya no aplican porque el código se eliminó (wallet) o se comentó (Stripe y QvaPay). Si se reactivan Stripe o QvaPay, reabrir las que lo indican.</p>
+  <div class="box"><ul><li><b>#6 · Ejecutar las pruebas con Mongo real y el job stripe-transactions</b> (P0) — El job stripe-transactions y sus pruebas se comentaron junto con Stripe (DESACTIVADO-STRIPE). Si se reactiva Stripe, reabrir.</li><li><b>#7 · Conciliar los pagos históricos ambiguos</b> (P0) — Los intentos y recargas ambiguos eran de Stripe y de la wallet; ambos se retiraron. Lo que queda de dinero guardado pasa a la tarea #67.</li><li><b>#10 · Transferencia y retiro del wallet no son atómicos</b> (P1) — La wallet se eliminó: no hay transferencias ni retiros que hacer atómicos.</li><li><b>#12 · Un manager puede sacar fondos de la sucursal a su cuenta personal</b> (P1) — La wallet se eliminó: ya no se puede sacar fondos de la sucursal.</li><li><b>#13 · QvaPay: cancel sin autenticación y un pago posterior se pierde en silencio</b> (P1) — QvaPay se comentó (webhooks, servicio y mutation): ya no hay cancel ni pago posterior que perder. Si se reactiva, reabrir.</li><li><b>#22 · Saldos en float</b> (P2) — Los saldos en float eran de la wallet, que se eliminó.</li><li><b>#42 · Caché, datos personales y "recarga exitosa" antes de tiempo</b> (P2) — La recarga de wallet desaparece del backend; el cliente muestra la pantalla hasta que se retire (#70). La parte de caché y datos personales de la tarea sigue en #39.</li></ul></div>
+</section>
+
+<section class="group" id="decisiones">
+  <h2>Decisiones de producto pendientes</h2>
+  <p>No son bugs claros: dependen de la política que quieras. Hasta que se decidan, no hay arreglo posible.</p>
+  <div class="box"><ul>
+    <li><b>KYC de efectivo:</b> ¿puede cualquier manager de sucursal apagarlo para su sucursal? (<code>schema/branches/mutations.py:316</code>)</li>
+    <li><b>Comisión del efectivo:</b> con la wallet eliminada no queda registro de la comisión ni de lo que cobra el mensajero. ¿Dónde se anota? (tarea #63)</li>
+    <li><b>Negocios pendientes o rechazados:</b> ¿deben ser visibles sin iniciar sesión, con <code>ownerId</code> y motivo de rechazo? (<code>schema/businesses/queries.py:72-105</code>)</li>
+  </ul></div>
+</section>
+
+<section class="group" id="excluido">
+  <h2>Excluido por decisión previa</h2>
+  <p>El plan anterior dejó fuera la rotación de credenciales y la purga del histórico. Sigue siendo decisión tuya; estos son los casos concretos que apareció la auditoría.</p>
+  <div class="box"><ul>
+    <li><b>Stripe (modo test):</b> clave <code>sk_test_51SMry82…</code> trackeada en <code>LlegoiOS/docs/STRIPE_BACKEND_SETUP.md</code> y <code>STRIPE_INTEGRATION_SUMMARY.md:134</code>. Confirmado. Rotarla es gratis.</li>
+    <li><b>Credenciales de QvaPay:</b> estaban escritas en <code>create_test_invoice.py</code> (versionado). Se quitaron del archivo, pero siguen en el historial de git. QvaPay está desactivado; rotarlas es decisión tuya.</li>
+    <li><b>Google Maps / Firebase:</b> claves en claro en manifiestos de LlegoApk, AppMensajeros y LlegoBusiness. El riesgo depende de las restricciones por paquete y SHA-1 en Google Cloud, que no se pueden ver desde el repo: revisarlas ahí es la alternativa a rotar.</li>
+  </ul></div>
+</section>
+
+<section class="group" id="orden">
+  <h2>Orden sugerido</h2>
+  <div class="box"><ol class="order">
+    <li><span><b>P0 #67–#70</b> antes de desplegar nada del backend: qué hacer con los saldos de wallet que existan y publicar las apps sin wallet. Luego #71.</span></li>
+    <li><span><b>P0 #55–#56</b> (dejan pedidos sin cerrar y dinero perdido); son acotados y se pueden hacer a la vez que #1–#4.</span></li>
+    <li><span><b>P0 #1–#4</b> (acotados y sin dependencias). Antes de tocar #1, confirmar en Railway que <code>ENVIRONMENT=production</code> y que los secretos de TronDealer y QvaPay existen.</span></li>
+    <li><span><b>P0 #5</b> junto con staging y CI (el plan anterior ya los ordenaba así).</span></li>
+    <li><span><b>P1</b> de las pruebas de flujo (#57–#63): #57 es una línea; #58–#59 son validaciones de entrada. Luego el resto de P1, empezando por la revocación de sesión (#8) y la atomicidad del wallet (#10).</span></li>
+    <li><span><b>Clientes:</b> LlegoApk y AppMensajeros primero (los más atrasados); luego LlegoiOS, LlegoBusiness y Panel Admin.</span></li>
+    <li><span><b>Decisiones de producto</b> y credenciales excluidas.</span></li>
+  </ol></div>
+</section>
+
+<section class="group" id="noverificado">
+  <h2>Qué no se pudo verificar</h2>
+  <div class="box"><ul>
+    <li>Variables reales de Railway y secretos de producción.</li>
+    <li>Restricciones de las claves en Google Cloud y si la clave de Stripe tiene relación con la cuenta live.</li>
+    <li>Si producción ya emite <code>UNAUTHENTICATED</code> (el backend local sí, pero está sin commitear).</li>
+    <li>La retirada se probó en local (suite sin fallos nuevos y flujo de pedido en vivo). No se desplegó ni se compiló ninguna app.</li>
+    <li>Las pruebas de flujo (#55–#66) cubrieron solo efectivo y transferencia, activos al lanzamiento. No se probaron wallet, Stripe, QvaPay, USDT, KYC de efectivo, reembolsos, pushes, seguimiento del mensajero, payouts ni las apps cliente.</li>
+    <li>Todo lo marcado <b>sin confirmar</b>: lo reportó un subagente y debe comprobarse leyendo el código antes de arreglar.</li>
+    <li>Ninguna prueba de los clientes se ha ejecutado en dispositivo, ni se ha compilado nada con Gradle o Xcode.</li>
+  </ul></div>
+</section>
+
+<footer>Fuente: <code>PLAN_REMEDIACION/PLAN_UNIFICADO.md</code>. P = plan anterior · A = auditoría · F = pruebas de flujo en local · R = retirada de wallet, Stripe y QvaPay. Nada de esto está desplegado.</footer>
+</div>
+
+<script>
+// prio, origen (P plan / A auditoría / F pruebas de flujo / R retirada), v = confirmado leyendo el código, proj, título, dónde, hecho cuando
+const T = [
+ {id:1,p:0,o:'A',v:1,proj:'Backend',t:'Los webhooks de cobro fallan abiertos',
+  w:'services/payments/trondealer_service.py:410 · core/config.py:128 (el de QvaPay ya está comentado)',
+  h:'Confirmar primero en Railway que ENVIRONMENT=production y ambos secretos existen. Después, fallar cerrado siempre y exigir el secreto al arrancar. Test: sin secreto, responde 4xx.',
+  d:'Sin secreto configurado y con ENVIRONMENT=development (el valor por defecto), la firma HMAC del webhook de TronDealer se omite: cualquiera puede mandar un "pago confirmado" falso. El webhook de QvaPay se retiró con QvaPay.'},
+ {id:2,p:0,o:'A',v:1,proj:'Backend',t:'ENVIRONMENT por defecto "development" también abre /docs, /openapi.json y GraphiQL',
+  w:'main.py:40-47,214',
+  h:'Default seguro (producción) o variable obligatoria; las docs solo con un flag explícito.',
+  d:'Si la variable no está puesta en producción, la documentación y el IDE de GraphQL quedan públicos.'},
+ {id:3,p:0,o:'A',v:1,proj:'LlegoApk',t:'Robo de sesión por el deep link llego://auth/callback',
+  w:'LlegoApk/app/src/main/AndroidManifest.xml:71-80 · api/endpoints/apple_auth.py:184',
+  h:'El token no va en la URL: código de un solo uso canjeado por una llamada autenticada, o App Links verificados.',
+  d:'El JWT (30 días) viaja en la URL de un esquema que cualquier app instalada puede registrar. Revisar también el helper equivalente de LlegoBusiness y el flujo iOS.'},
+ {id:4,p:0,o:'A',v:1,proj:'Backend',t:'searchUsers entrega los domicilios de cualquier usuario',
+  w:'schema/users/queries.py:244-265',
+  h:'Excluir direcciones salvo para admin y aplicar rate_limit_graphql. Test con una cuenta de cliente.',
+  d:'savedAddresses (calle, etiqueta, latitud y longitud) se devuelve para todos los resultados y el resolver no tiene límite de tasa. Un cliente recién registrado puede recolectar domicilios.'},
+ {id:5,p:0,o:'P',v:1,proj:'Backend',t:'Un solo intento de pago activo por pedido: cablear reserve()',
+  w:'services/payments_service.py:364-415 · repositories/payments_attempt_repository.py:76',
+  h:'Las ramas digital y wallet usan la reserva; si choca, se reutiliza el intento o se devuelve conflicto, sin segunda llamada externa. Test de concurrencia con Mongo real.',
+  d:'El índice único y los create() previos al proveedor existen, pero reserve() nunca se llama: ante una colisión el DuplicateKeyError sube sin tratar.'},
+ {id:8,p:1,o:'A',v:1,proj:'Backend',t:'No hay revocación de sesión',
+  w:'utils/auth.py:19 · schema/users/mutations.py:196-223 · utils/graphql_auth.py:31',
+  h:'tokenVersion por usuario comprobado en require_auth y subido al cerrar sesión, borrar cuenta o cambiar contraseña. Valorar acortar la vida del token.',
+  d:'"Cerrar sesión" solo borra el token local; los JWT duran 30 días y borrar la cuenta no los invalida. No es un refresh token (el plan decidió no añadirlo): es revocación.'},
+ {id:9,p:1,o:'A',v:0,proj:'Backend',t:'Un dueño con la cuenta borrada conserva poderes de dueño',
+  w:'schema/users/mutations.py:196 · services/access_checker.py:61',
+  h:'deleteUser rechaza o transfiere si es dueño; require_auth comprueba que el usuario exista.',
+  d:'deleteUser borra el usuario sin mirar si es dueño de negocios; ownerId sigue apuntando a él y su token sigue valiendo.'},
+ {id:11,p:1,o:'A',v:1,proj:'Backend',t:'El KYC de efectivo lo puede apagar cualquier manager',
+  w:'schema/branches/mutations.py:316 · services/payments_service.py:454',
+  h:'Decisión de producto: limitarlo a dueño o admin, o imponer un mínimo de plataforma.',
+  d:'updateBranch solo exige acceso a la sucursal; cashKycEnabled=false desactiva la verificación de identidad para pagos en efectivo de esa sucursal.'},
+ {id:14,p:1,o:'A',v:0,proj:'Backend',t:'TronDealer acepta cualquier token',
+  w:'trondealer_service.py:116,277',
+  h:'Validar el token esperado; firmar también estado e importe si el proveedor lo permite.',
+  d:'Un token sin valor enviado a la dirección cuenta como pago. (El HMAC de QvaPay ya no aplica: QvaPay está comentado.)'},
+ {id:15,p:1,o:'P',v:1,proj:'Backend',t:'Migrar los correos y retirar el regex',
+  w:'repositories/auth_repository.py:84 · scripts/migrar_correos_minusculas.py',
+  h:'Informe → resolver colisiones → --aplicar → confirmar índice único → quitar el fallback.',
+  d:'El regex sigue a propósito hasta que la migración se ejecute.'},
+ {id:16,p:1,o:'A',v:0,proj:'Backend',t:'Cuentas bloqueables por terceros y mutaciones de dinero sin límite',
+  w:'schema/auth/mutations.py:25 · utils/rate_limit.py',
+  h:'Contadores separados por IP y por email; límites en transferencias, retiros y mutaciones de pedidos.',
+  d:'El límite de login por email cuenta también los fallos ajenos (10 intentos/min bloquean a la víctima). Ninguna mutación de dinero o pedidos tiene límite.'},
+ {id:17,p:1,o:'P',v:0,proj:'Backend',t:'IP de confianza y Redis compartido',
+  w:'utils/client_ip.py:88 · utils/rate_limit.py:64',
+  h:'Prueba en staging con cabeceras falsas; reintento de conexión a Redis.',
+  d:'Hay que comprobar en staging que el edge sobrescribe X-Real-IP. Si Redis falla al arrancar, cada instancia cuenta en memoria.'},
+ {id:18,p:1,o:'A',v:0,proj:'Backend',t:'La caché de roles falla abierta si Mongo no responde al arrancar',
+  w:'clients/lifespan.py:44-58 · utils/roles_vigentes.py:38',
+  h:'Crear el worker aunque falle la primera lectura y no confiar en el rol del token mientras no haya caché.',
+  d:'Un admin degradado conserva su rol hasta reiniciar el proceso.'},
+ {id:19,p:2,o:'A',v:0,proj:'Backend',t:'Las suscripciones largas no revalidan rol ni acceso',
+  w:'schema/orders/subscriptions.py:219,355',
+  h:'Revalidar de forma periódica o al emitir.',
+  d:'Un admin o manager sin rol sigue recibiendo ubicaciones hasta cerrar el socket.'},
+ {id:20,p:2,o:'A',v:0,proj:'Backend',t:'registerDeviceToken reasigna el userId de un token ajeno',
+  w:'repositories/device_token_repository.py:99',
+  h:'No sobrescribir un userId existente con una llamada anónima.',
+  d:'Permite secuestrar o silenciar las notificaciones de otra persona.'},
+ {id:21,p:2,o:'A',v:0,proj:'Backend',t:'adminKey comparado con != y $regex sin escapar',
+  w:'schema/businesses/queries.py:301 · tutorial_repository.py:65 · searches_repository.py:186',
+  h:'secrets.compare_digest y re.escape.',
+  d:'Comparación no constante y riesgo de ReDoS en dos búsquedas.'},
+ {id:23,p:2,o:'P',v:0,proj:'Backend',t:'Guard de tracking bajo concurrencia, presencia y compatibilidad GraphQL',
+  w:'services/orders_service.py · scripts/ci/check_schema_breaking.py',
+  h:'Validar cambios de asignación/estado entre lectura y escritura; limpiar presencia al revocar; schema sin cambios incompatibles.',
+  d:'Pendiente del plan anterior.'},
+ {id:24,p:2,o:'P',v:1,proj:'LlegoApk',t:'Quitar el fallback a firma debug',
+  w:'app/build.gradle.kts:161-171',
+  h:'La build release falla sin credenciales y se conserva la identidad de firma actual.',
+  d:'Hoy un release sin credenciales sale firmado con debug.'},
+ {id:25,p:2,o:'P',v:1,proj:'LlegoApk',t:'Flavors Play y directo con Play In-App Updates',
+  w:'app/build.gradle.kts · AppUpdateViewModel.kt',
+  h:'Play: actualización flexible/inmediata con ficha de tienda como respaldo y sin APK ni permiso de instalación. Directo: conserva el actualizador.',
+  d:'No existen productFlavors ni la dependencia app-update.'},
+ {id:26,p:2,o:'A',v:0,proj:'LlegoApk',t:'El actualizador instala el APK sin verificar integridad',
+  w:'AppUpdateViewModel.kt:101-191 · AppUpdateRules.kt:57',
+  h:'Validar host y HTTPS, comprobar paquete y versionCode con getPackageArchiveInfo, checksum publicado por el backend.',
+  d:'Solo protege el verificador de firma de Android.'},
+ {id:27,p:2,o:'P',v:1,proj:'LlegoApk',t:'Detectar 401 y UNAUTHENTICATED por código',
+  w:'ProfileViewModel.kt:302-305',
+  h:'Interceptor central; 403 y 5xx no cierran sesión.',
+  d:'Hoy cierra sesión mirando si el texto del error contiene "token" o "jwt".'},
+ {id:28,p:2,o:'A',v:0,proj:'LlegoApk',t:'Descuentos inventados en el feed y comisión fija si falla la tarifa',
+  w:'ProductFeedScreen.kt:1201-1216 · CartRepository.kt:380',
+  h:'Quitar el descuento local o traerlo del servidor; no mostrar total si falla la tarifa.',
+  d:'El "10-25%" sale de un hash local; en el checkout se cobra el precio real.'},
+ {id:29,p:2,o:'A',v:0,proj:'LlegoApk',t:'Documentos KYC en la caché y banners con cualquier esquema',
+  w:'CashKycScreen.kt:665 · OrderDetailScreen.kt:241 · ProductFeedScreen.kt:243',
+  h:'Borrar los archivos tras subirlos; permitir solo http(s) en actionUrl.',
+  d:'Documentos de identidad que quedan en cacheDir; un banner puede abrir esquemas arbitrarios.'},
+ {id:30,p:2,o:'P',v:1,proj:'LlegoApk',t:'Inventario de privacidad y Data Safety',
+  w:'docs/',
+  h:'Inventario de datos, SDK, ubicación, KYC, push y pagos cotejado con el formulario.',
+  d:'No hay inventario en el proyecto.'},
+ {id:31,p:2,o:'P',v:1,proj:'AppMensajeros',t:'Push nativo FCM y APNs',
+  w:'composeApp/src/androidMain/AndroidManifest.xml · iosApp/iosApp/AppMensajeros.entitlements',
+  h:'Permisos, alta, renovación y baja con registerDeviceToken, y apertura del pedido desde la notificación.',
+  d:'No hay servicio de mensajería, POST_NOTIFICATIONS ni aps-environment.'},
+ {id:32,p:2,o:'P',v:1,proj:'AppMensajeros',t:'Tracking fuera del ciclo de vida de MapScreen',
+  w:'LocationProvider.android.kt:14-64 · LocationProvider.ios.kt:13-36',
+  h:'Servicio en primer plano (Android) y ubicación nativa (iOS), solo con pedido activo asignado; parar al entregar, cancelar, cerrar sesión o perder permisos.',
+  d:'Hoy la ubicación es un @Composable y el cliente no comprueba que haya un pedido asignado.'},
+ {id:33,p:2,o:'P',v:1,proj:'AppMensajeros',t:'Firma release y una sola fuente de MAPS_API_KEY',
+  w:'composeApp/build.gradle.kts:72 · shared/src/androidMain/AndroidManifest.xml:19-21',
+  h:'signingConfigs con error claro si falta configuración; quitar el literal de la clave del manifiesto de shared.',
+  d:'El release saldría sin firma y la clave sigue versionada en claro.'},
+ {id:34,p:2,o:'P',v:1,proj:'AppMensajeros',t:'UNAUTHENTICATED por código y tests del gate',
+  w:'ApolloGraphQLService.kt:47-72 · CourierVerificationGate.kt',
+  h:'401 y el código invalidan la sesión; tests para pendiente, aprobado, rechazado y revocado.',
+  d:'Hoy compara el texto del mensaje y el único test es un placeholder.'},
+ {id:35,p:2,o:'P',v:1,proj:'AppMensajeros',t:'OSRM propio por entorno',
+  w:'shared/.../map/MapConfig.kt:14',
+  h:'Servicio en Railway con datos de Cuba y URL por entorno; el fallback aproximado queda marcado como estimación.',
+  d:'Las direcciones de clientes y los trayectos van a router.project-osrm.org, un demo público de terceros.'},
+ {id:36,p:2,o:'A',v:0,proj:'AppMensajeros',t:'"Éxito silencioso" tras fallar aceptar o recoger',
+  w:'OrderDetailsScreen.kt:347-369',
+  h:'Comparar courierId del pedido releído antes de darlo por bueno.',
+  d:'Si la mutación falla, la UI puede mostrar como aceptado un pedido de otro mensajero.'},
+ {id:37,p:2,o:'A',v:0,proj:'AppMensajeros',t:'iOS: Keychain débil y datos personales en UserDefaults',
+  w:'iosApp/iosApp/AuthManager.swift:33-39,86-88',
+  h:'kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, comprobar el resultado y sacar email y teléfono de UserDefaults.',
+  d:'El token puede migrar con backups y no se verifica la escritura.'},
+ {id:38,p:2,o:'P',v:1,proj:'LlegoiOS',t:'Apollo upstream 2.4.0 fijado en lugar del fork',
+  w:'LlegoiOS.xcodeproj/project.pbxproj:776-778',
+  h:'Sustituir Ruben0304/apollo-ios, regenerar modelos y adaptar transporte e interceptores en un cambio aislado.',
+  d:'Sigue apuntando al fork en main.'},
+ {id:39,p:2,o:'P',v:1,proj:'LlegoiOS',t:'Invalidación de sesión incompleta y checkout pendiente',
+  w:'ConversationalSearchRepository.swift:188 · CartViewModel.swift:1160 · AuthManager.swift:131',
+  h:'Cancelar el WebSocket de búsqueda y los polling; borrar PendingCheckout al cerrar sesión; recuperar el checkout pendiente al arrancar.',
+  d:'Tras un 401 siguen vivos varios flujos y el checkout persistido sobrevive al logout.'},
+ {id:40,p:2,o:'P',v:1,proj:'LlegoiOS',t:'Logs y limpieza del repo',
+  w:'~805 print( en 69 archivos · índice de git',
+  h:'Logging con privacidad; sacar del índice xcuserdata, apollo-ios-cli y .claude/settings.local.json.',
+  d:'Los print están silenciados solo en Release.'},
+ {id:41,p:2,o:'P',v:1,proj:'LlegoiOS',t:'Cotejar PrivacyInfo.xcprivacy con App Store y SDK',
+  w:'PrivacyInfo.xcprivacy',
+  h:'Etiquetas de App Store y manifiestos de SDK de acuerdo con los datos reales.',
+  d:'El archivo existe pero no está cotejado.'},
+ {id:43,p:2,o:'A',v:0,proj:'LlegoiOS',t:'actionUrl abre cualquier esquema',
+  w:'PromoBannerCarousel.swift:148 · StoreDetailView.swift:1331',
+  h:'Permitir solo http(s) antes de UIApplication.open.',
+  d:'Un banner comprometido puede abrir sms:, tel: o shortcuts://.'},
+ {id:44,p:2,o:'P',v:1,proj:'LlegoBusiness',t:'Uploader iOS con huecos frente a FotoParaSubir',
+  w:'ImageUploadService.ios.kt:109,285-303 · ImagePicker.ios.kt:46',
+  h:'Corregir EXIF en fotos pequeñas, reducir el PNG del selector, convertir HEIC y pasar uploadAdCreative por la política.',
+  d:'La política solo se aplica en parte.'},
+ {id:45,p:2,o:'P',v:1,proj:'LlegoBusiness',t:'Compilar y ejecutar: Gradle, CI y el umbral de 194 tests',
+  w:'.github/workflows/android-build.yml',
+  h:'Ejecutar el CI, registrar el conteo real y comprobar el umbral.',
+  d:'Nada se ha compilado ni ejecutado; no hay job de iOS.'},
+ {id:46,p:2,o:'A',v:0,proj:'LlegoBusiness',t:'NaN e Infinity pasan la validación de montos',
+  w:'AddComboScreen.kt:1296 · BranchFormUtils.kt:19',
+  h:'Validar con isFinite y poner tope a la tasa de cambio.',
+  d:'toDoubleOrNull() acepta "NaN" y "1e400"; el efecto real depende del backend. (WalletTransferSheet desaparece con la wallet, #69.)'},
+ {id:47,p:2,o:'A',v:0,proj:'LlegoBusiness',t:'Sesión: Keychain con fallback en claro y archivo del JVM',
+  w:'MigratingSecretStore.kt:48 · TokenManager.jvm.kt:12',
+  h:'No caer a NSUserDefaults si el Keychain falla; chmod 600 a ~/.llego_auth.',
+  d:'JWT y refresh token pueden quedar en un plist o archivo legible.'},
+ {id:48,p:2,o:'A',v:0,proj:'LlegoBusiness',t:'Permisos solo en cliente y guard de "última sucursal"',
+  w:'BranchesListScreen.kt:259 · BranchesManagementScreen.kt:264',
+  h:'Quitar los permisos hardcodeados y poner el guard de última sucursal también en backend.',
+  d:'La regla real está en código muerto y el guard solo existe en el cliente.'},
+ {id:49,p:2,o:'P',v:1,proj:'Panel Admin',t:'Compilar, probar y notarizar',
+  w:'scripts/check-local.sh · scripts/package-developer-id.sh · Tests/',
+  h:'Ejecutar check-local.sh, notarizar en un Mac limpio y añadir Tests/ a un target de Xcode.',
+  d:'Está implementado en el código, pero no se ha ejecutado.'},
+ {id:50,p:2,o:'A',v:0,proj:'Panel Admin',t:'Aprobar mensajero y reordenar el feed sin confirmación',
+  w:'CouriersView.swift:103 · FeedSectionsView.swift:40 · schema/feed/mutations.py:23',
+  h:'Confirmación al aprobar y al reordenar; registrar quién reordena.',
+  d:'Un clic accidental concede acceso; el reorden masivo no deja actor.'},
+ {id:51,p:2,o:'A',v:1,proj:'Panel Admin',t:'La pantalla de push apunta a operaciones que no existen',
+  w:'NotificationsStore.swift:155-197 · api/endpoints/push_notifications.py',
+  h:'Quitar la pantalla o implementar el backend.',
+  d:'adminSendPush y compañía no existen en el backend; el envío real es REST con ADMIN_API_KEY.'},
+ {id:52,p:2,o:'A',v:0,proj:'Panel Admin',t:'Caché de evidencias KYC y carrera en el historial',
+  w:'KYCView.swift:279 · KYCStore.swift:172 · LoginView.swift:39',
+  h:'Limpiar la caché al cerrar sesión, cancelar la carga al cambiar de caso y añadir nonce a Apple Sign-In.',
+  d:'Documentos y selfies pueden quedar en disco; el historial de un caso puede aparecer en otro.'},
+ {id:53,p:2,o:'A',v:0,proj:'Transversal',t:'El JWT viaja también dentro del body GraphQL',
+  w:'Todos los clientes',
+  h:'Quitar el argumento jwt cuando ya no sea necesario, sin romper clientes publicados (usar deprecation_reason).',
+  d:'Cualquier log de cuerpos (proxy, APM) guarda el token.'},
+ {id:54,p:2,o:'P',v:1,proj:'Transversal',t:'Confirmar el contrato de errores en producción',
+  w:'utils/graphql_auth.py:18,35',
+  h:'Comprobar que producción emite UNAUTHENTICATED antes de depender de él en los clientes.',
+  d:'Panel Admin lo dejaba como pendiente.'},
+ {id:55,p:0,o:'F',v:1,proj:'Backend',t:'deleteBranch (y deleteBusiness) con pedidos en curso deja el pedido imposible de cerrar',
+  w:'schema/branches/mutations.py (deleteBranch) · schema/businesses/mutations.py (deleteBusiness)',
+  h:'Rechazar el borrado (o desactivar en vez de borrar) mientras haya pedidos no finales de la sucursal. Test: pedido accepted + deleteBranch -> error y el pedido sigue legible.',
+  d:'Con un pedido accepted y mensajero asignado, deleteBranch borra la sucursal. El cliente y el mensajero reciben \'Branch not found\' al leer el pedido, el dueño pierde el control, el mensajero aún puede recoger y el cliente no ve el código de entrega: el pedido no se puede cerrar. Probado en local. deleteBusiness no se probó: revisar igual.'},
+ {id:56,p:0,o:'F',v:1,proj:'Backend',t:'Eliminación de cuenta con pedidos activos y saldo: se pierde el dinero y quedan negocios huérfanos',
+  w:'schema/users/mutations.py:226-250 · services/account_deletion_worker.py',
+  h:'Rechazar o avisar la solicitud con pedidos activos o saldo > 0; al ejecutar el borrado, desactivar los negocios del dueño y resolver el saldo (retiro o reembolso). Test de cada caso.',
+  d:'requestAccountDeletion se acepta con pedidos activos y saldo; la cuenta sigue operando 30 días (token válido, puede pedir). El borrado definitivo solo borra el documento users: el saldo desaparece y los negocios y sucursales del dueño siguen recibiendo pedidos sin dueño. Amplía #9. Probado en local (solicitud y pedido activo); el borrado definitivo se comprobó leyendo el worker. Los saldos que ya existan en users.wallet no los mueve nadie desde la retirada de la wallet: ver #67.'},
+ {id:57,p:1,o:'F',v:1,proj:'Backend',t:'El primer código de entrega erróneo dice \'Demasiados intentos… pide ayuda a soporte\'',
+  w:'services/orders_service.py:2625 (_intento_fallido) · afecta confirmDelivery y deliverPickupOrder',
+  h:'return_document=ReturnDocument.AFTER (o comprobar el valor tras el upsert). Test: primer código erróneo -> \'Codigo de entrega incorrecto\'; el quinto -> límite.',
+  d:'find_one_and_update(upsert=True) devuelve None cuando crea el contador, así que el primer fallo de cada pedido se toma por límite agotado. El contador sí suma bien. El mensajero o la tienda llaman a soporte sin necesidad.'},
+ {id:58,p:1,o:'F',v:1,proj:'Backend',t:'Sin tope de cantidad en los pedidos',
+  w:'services/orders_service.py (creación del pedido) · schema/orders/mutations.py',
+  h:'Definir un tope por ítem y un total máximo por pedido; rechazar por encima. Test con 10^9.',
+  d:'createOrder acepta quantity=1.000.000.000 (pedido de $3.850.000.000) y 100000 ($385.000). Sirve para spam a tiendas y mensajeros y para cobros absurdos.'},
+ {id:59,p:1,o:'F',v:1,proj:'Backend',t:'El registro no valida correo, contraseña ni longitud de campos',
+  w:'schema/auth (register) · domain de RegisterInput',
+  h:'Validar formato de correo, mínimo de contraseña (acordar el valor con las apps) y longitudes máximas de nombre y teléfono. Test de cada caso.',
+  d:'register acepta el correo \'abc\', contraseña vacía o de 1 carácter y un nombre de 100 KB. Sin verificación de correo no hay otra defensa.'},
+ {id:60,p:1,o:'F',v:1,proj:'Backend',t:'Una sucursal sin acceptedCurrency parece abierta pero no puede recibir pedidos',
+  w:'schema/businesses/mutations.py (registerBusiness) · schema/branches/mutations.py (createBranch) · services/orders_service.py:614',
+  h:'Exigir o poner por defecto acceptedCurrency al crear la sucursal, o impedir que quede abierta sin ella. Mensaje claro al cliente.',
+  d:'Una sucursal creada sin moneda queda activa y aceptando pedidos, pero createOrder falla con \'Falta exchangeRate valido en la sucursal…\', un mensaje técnico para el cliente.'},
+ {id:61,p:1,o:'F',v:1,proj:'Backend',t:'Sucursal con transferencia habilitada y sin cuentas bancarias',
+  w:'services/payments_service.py (initiatePayment, rama transfer) · schema/branches/mutations.py',
+  h:'No permitir habilitar transferencia sin al menos una cuenta (y no ofrecerla al cliente si no hay). Test.',
+  d:'initiatePayment de transferencia devuelve instructions: null cuando la sucursal no tiene cuentas: el cliente no sabe adónde pagar.'},
+ {id:62,p:1,o:'F',v:1,proj:'Backend',t:'createOrder acepta métodos de pago dormidos y el pedido queda atascado',
+  w:'schema/orders/mutations.py · services/orders_service.py · services/payments/enabled_methods.py',
+  h:'Rechazar en createOrder y en updateBranch/registerBusiness los métodos no habilitados, y retirar los payment_methods de wallet de las sucursales. Test con wallet_usd.',
+  d:'Si la sucursal tiene asignado un método fuera de ENABLED_PAYMENT_METHOD_TYPES (p. ej. wallet, que ya no existe), createOrder lo acepta; el pedido llega a pending_payment y initiatePayment responde \'Método de pago no soportado\'. Solo se puede cancelar.'},
+ {id:63,p:1,o:'F',v:0,proj:'Backend',t:'Pedido en efectivo entregado sin rastro contable',
+  w:'services/orders_service.py (entrega) · services/payments_service.py',
+  h:'Decidir dónde se registra la comisión del efectivo y lo cobrado por el mensajero (colección propia o payment_attempt); crearlo al entregar. Test de cuadre.',
+  d:'Un pedido en efectivo llega a delivered con paymentStatus completed sin payment_attempt, con paidAt y deliveryEarnings vacíos. Antes la comisión pendiente se anotaba en wallet_transactions; con la wallet eliminada (9 nov) no queda ningún registro de la comisión ni de lo cobrado por el mensajero.'},
+ {id:64,p:2,o:'F',v:1,proj:'Backend',t:'Un promoCode inexistente se ignora sin avisar',
+  w:'schema/orders/mutations.py · services/orders_service.py (promo)',
+  h:'Devolver error claro si el código no existe o no es aplicable.',
+  d:'createOrder con promoCode=\'NOEXISTE\' crea el pedido con el total sin descuento y sin error; el cliente cree que el descuento aplica.'},
+ {id:65,p:2,o:'F',v:1,proj:'Backend',t:'Los errores de validación de variables GraphQL se enmascaran como \'Error interno\'',
+  w:'utils/exception_handler.py · schema/extensions.py (máscara de errores; sitio exacto sin localizar)',
+  h:'Dejar pasar los errores de validación de variables (código BAD_USER_INPUT) y enmascarar solo los inesperados.',
+  d:'Un enum inválido (p. ej. tipos:[\'RESTAURANT\']) llega como INTERNAL_SERVER_ERROR \'Error interno\', así que la app no distingue un dato malo de un fallo del servidor.'},
+ {id:66,p:2,o:'F',v:1,proj:'Backend',t:'El límite de login por IP bloquea también al usuario legítimo',
+  w:'utils/rate_limit.py · schema/auth (login)',
+  h:'Límite por IP + correo, con margen mayor por IP; mismo mensaje sin enumerar cuentas.',
+  d:'Tras ~3 logins fallidos la IP queda bloqueada un minuto, incluido un login correcto. Con IPs compartidas (CGNAT) un tercero puede bloquear a otros.'},
+ {id:67,p:0,o:'R',v:1,proj:'Backend',t:'Decidir qué se hace con los saldos de wallet que ya existen',
+  w:'users.wallet · branches.wallet · platform.wallet en Mongo · schema/users/types.py (campo wallet deprecado)',
+  h:'Consultar cuántos documentos tienen saldo > 0 y cuánto suman; decidir (devolver, liquidar o compensar) y ejecutarlo antes de borrar los campos. Después, poner wallet a cero o dejar de devolver el valor.',
+  d:'La wallet se eliminó, pero los saldos guardados siguen en la base y `me { wallet }` los sigue mostrando. Si hay usuarios o sucursales con dinero (recargas de Stripe, cobros por transferencia), nadie puede usarlo ni retirarlo. Dinero real sin salida.'},
+ {id:68,p:0,o:'R',v:1,proj:'LlegoApk',t:'Quitar la wallet (y revisar Stripe/QvaPay) de la app antes de desplegar el backend',
+  w:'app/src/main/java/com/ruben/llego/repositories/WalletRepository.kt · app/src/main/graphql/wallet/{DepositMoney,TransferMoney,MyWalletDetails,MyWalletBalance}.graphql',
+  h:'Eliminar pantallas, repositorio y operaciones de wallet y cualquier uso de initiateQvapayPayment/Stripe; los fragmentos que piden wallet/walletStatus pueden quedarse (siguen en el schema, deprecados). Publicar antes del backend.',
+  d:'El backend ya no tiene myWallet, transferMoney, depositMoney ni withdrawMoney. Las operaciones de wallet de la app fallarán y su validación contra producción (CI diario) se romperá en cuanto se despliegue.'},
+ {id:69,p:0,o:'R',v:1,proj:'LlegoBusiness',t:'Quitar el módulo de wallet de la app de negocios antes de desplegar el backend',
+  w:'composeApp/src/commonMain/kotlin/com/llego/business/wallet/ · composeApp/src/commonMain/graphql/wallet/ (8 operaciones)',
+  h:'Eliminar el módulo y sus operaciones (WalletViewModel, WalletTransferSheet, repositorio y datasource); regenerar Apollo y comprobar contra el schema nuevo. Publicar antes del backend.',
+  d:'El módulo usa myWallet, branchWallet, transferMoney, withdrawMoney, branchTransferMoney y sus historiales, todos eliminados del backend. Los fragmentos UserFragments/BranchFragments piden wallet/walletStatus (siguen válidos, deprecados).'},
+ {id:70,p:0,o:'R',v:1,proj:'LlegoiOS',t:'Quitar wallet, QvaPayRepository y la recarga de la app iOS antes de desplegar el backend',
+  w:'LlegoiOS/ui/screens/Wallet/ · ui/sheets/Cart/QvaPayRepository.swift · ui/screens/Order/Detail/OrderDetailViewModel.swift · MyWalletDetails/TransferMoney/DepositMoney/InitiateQvapayPayment.graphql',
+  h:'Eliminar pantallas, repositorios y operaciones; regenerar Apollo; revisar el uso de Stripe en el checkout. Publicar antes del backend.',
+  d:'La app usa myWalletDetails, transferMoney, depositMoney e initiateQvapayPayment, que ya no existen en el backend; hay operaciones generadas por Apollo para cada una. También cubre el aviso de \'recarga exitosa\' de la antigua #42.'},
+ {id:71,p:1,o:'R',v:1,proj:'Backend',t:'Desplegar la retirada en orden: apps primero, backend después',
+  w:'.github/workflows/ci.yml (job schema) · scripts/ci/check_schema_breaking.py',
+  h:'Publicar las apps sin wallet; esperar a que no queden versiones antiguas relevantes; entonces poner la etiqueta breaking-schema-ok a la PR y desplegar. Probar antes en staging.',
+  d:'El schema pierde 4 queries, 6 mutations y 6 tipos de wallet y QvaPay; el job schema del CI fallará hasta que se acepte el cambio. Si el backend sale antes que las apps (#68-#70), las pantallas de wallet de las versiones publicadas darán error.'},
+ {id:72,p:2,o:'R',v:1,proj:'Backend',t:'Limpieza final tras la retirada de wallet, Stripe y QvaPay',
+  w:'schema/wallet/types.py · domain/models.py (wallet, walletStatus) · domain/payments.py · seed_demo_store.py · api/endpoints/e2e_sandbox.py · requirements.in · core/config.py · docs/stripe-recharge.md',
+  h:'Cuando ninguna app pida esos campos: quitarlos del schema y de los modelos, borrar la colección, la dependencia y los ajustes, y decidir si el código comentado se borra o se reactiva. Actualizar context.md.',
+  d:'Quedan a propósito: los campos wallet y walletStatus deprecados, walletTransactionId/businessWalletTransactionId, WalletBalanceType, la colección wallet_transactions, la dependencia stripe, los ajustes de Stripe/QvaPay en config y el código comentado (DESACTIVADO-STRIPE / DESACTIVADO-QVAPAY).'},
+];
+
+const PRIO = {0:{n:'P0',title:'Antes de cualquier lanzamiento',sub:'Brechas abiertas o a medio cerrar en pagos y datos.'},
+              1:{n:'P1',title:'Seguridad de sesión y dinero',sub:'Cambios de backend que cierran riesgos reales.'},
+              2:{n:'P2',title:'Resto del backend y clientes',sub:'Pendientes por proyecto.'}};
+const PROJS = ['Backend','LlegoApk','AppMensajeros','LlegoiOS','LlegoBusiness','Panel Admin','Transversal'];
+
+const KEY='llego-plan-unificado-v1';
+const IMPLEMENTADO = [1, 2, 4, 5, 8, 9, 11, 14, 16, 18, 19, 20, 21, 23, 24, 27, 28, 29, 31, 32, 33, 34, 36, 37, 38, 39, 43, 44, 46, 47, 50, 51, 52, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 68, 69, 70]; // 9 nov: hecho en código (apps sin compilar); se aplica solo si no hay marcas guardadas
+let done = new Set(JSON.parse(localStorage.getItem(KEY)||'null') || IMPLEMENTADO);
+const F = {proj:'Todos', prio:'Todas', ver:'Todos', q:''};
+
+const el=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e};
+
+function stats(){
+  const s=document.getElementById('stats'); s.textContent='';
+  const c=p=>T.filter(x=>x.p===p).length;
+  [['Tareas',T.length,''],['P0',c(0),'p0'],['P1',c(1),'p1'],['P2',c(2),'p2'],
+   ['Confirmadas en el código',T.filter(x=>x.v).length,'ok']].forEach(([l,n,k])=>{
+    const d=el('div','stat '+k); d.append(el('b','',n),el('span','',l)); s.append(d);
+  });
+}
+function progress(){
+  const n=done.size,t=T.length,pct=Math.round(n/t*100);
+  document.getElementById('ptext').textContent=`${n} de ${t} resueltas`;
+  document.getElementById('ppct').textContent=pct+'%';
+  document.getElementById('pbar').style.width=pct+'%';
+}
+function toggle(id,on){on?done.add(id):done.delete(id);localStorage.setItem(KEY,JSON.stringify([...done]));progress();render()}
+
+function matches(x){
+  if(F.proj!=='Todos'&&x.proj!==F.proj)return false;
+  if(F.prio!=='Todas'&&'P'+x.p!==F.prio)return false;
+  if(F.ver==='Confirmadas'&&!x.v)return false;
+  if(F.ver==='Sin confirmar'&&x.v)return false;
+  if(F.ver==='Pendientes'&&done.has(x.id))return false;
+  if(F.q){const h=(x.t+' '+x.w+' '+x.d+' '+x.h+' '+x.proj).toLowerCase();if(!h.includes(F.q))return false}
+  return true;
+}
+function card(x){
+  const c=el('article','card p'+x.p+(done.has(x.id)?' done':''));
+  const cb=el('input'); cb.type='checkbox'; cb.checked=done.has(x.id); cb.setAttribute('aria-label','Marcar como resuelta');
+  cb.onchange=()=>toggle(x.id,cb.checked);
+  const b=el('div');
+  b.append(el('h3','',`#${x.id} · ${x.t}`));
+  const m=el('div','meta');
+  m.append(el('span','pill proj',x.proj),
+           el('span','pill',x.o==='P'?'Plan anterior':x.o==='F'?'Pruebas de flujo':x.o==='R'?'Retirada wallet/Stripe/QvaPay':'Auditoría'),
+           el('span','pill '+(x.v?'ver':'unv'),x.v?'Confirmado en el código':'Sin confirmar'));
+  b.append(m);
+  const pw=el('p'); pw.append(el('b','','Dónde: '),el('code','',x.w)); b.append(pw);
+  const pd=el('p'); pd.append(el('b','','Qué pasa: '),document.createTextNode(x.d)); b.append(pd);
+  const ph=el('p'); ph.append(el('b','','Hecho cuando: '),document.createTextNode(x.h)); b.append(ph);
+  c.append(cb,b); return c;
+}
+function render(){
+  const main=document.getElementById('main'); main.textContent='';
+  let shown=0;
+  [0,1,2].forEach(p=>{
+    const items=T.filter(x=>x.p===p&&matches(x)); if(!items.length)return; shown+=items.length;
+    const s=el('section','group'); s.id='prio-'+p;
+    const h=el('h2'); h.append(el('span','tag p'+p,PRIO[p].n),document.createTextNode(PRIO[p].title));
+    s.append(h,el('p','',PRIO[p].sub+` (${items.length})`));
+    items.forEach(x=>s.append(card(x))); main.append(s);
+  });
+  if(!shown)main.append(el('div','empty','Ninguna tarea coincide con los filtros.'));
+}
+function chips(){
+  const box=document.getElementById('filters'); box.textContent='';
+  const group=(label,key,opts)=>{
+    box.append(el('span','lbl',label));
+    opts.forEach(o=>{const b=el('button','chip'+(F[key]===o?' on':''),o);b.onclick=()=>{F[key]=o;chips();render()};box.append(b)});
+  };
+  group('Prioridad','prio',['Todas','P0','P1','P2']);
+  group('Proyecto','proj',['Todos',...PROJS]);
+  group('Estado','ver',['Todos','Pendientes','Confirmadas','Sin confirmar']);
+}
+document.getElementById('q').addEventListener('input',e=>{F.q=e.target.value.trim().toLowerCase();render()});
+stats();progress();chips();render();
+</script>
+</body>
+</html>

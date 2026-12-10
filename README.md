@@ -8,7 +8,7 @@ API de la plataforma de delivery Llegó. FastAPI + GraphQL (Strawberry) + MongoD
   de datos, autenticación, flujo de pedidos, pagos, trampas conocidas y bugs abiertos.
 - [docs/ai-assistant-api.md](docs/ai-assistant-api.md) — contrato de la API del asistente de IA para los frontends.
 - [docs/combos.md](docs/combos.md) — sistema de combos y sus campos de pricing.
-- [docs/stripe-recharge.md](docs/stripe-recharge.md) — recarga internacional por Stripe Payment Links.
+- [docs/stripe-recharge.md](docs/stripe-recharge.md) — recarga por Stripe (**desactivada**: Stripe está comentado y la wallet eliminada).
 
 ## 🚀 Stack
 
@@ -16,7 +16,7 @@ API de la plataforma de delivery Llegó. FastAPI + GraphQL (Strawberry) + MongoD
 - **Vectorial:** Qdrant (búsqueda semántica) · **Caché / presencia:** Redis
 - **IA:** Google Gemini (embeddings, chat, OCR, KYC) y Anthropic (RAG)
 - **Auth:** JWT propio, Google OAuth, Apple Sign In
-- **Pagos:** efectivo, transferencia manual, QvaPay, USDT (TronDealer), Stripe, wallet interna
+- **Pagos:** efectivo, transferencia manual, USDT (TronDealer, dormido). Stripe y QvaPay están desactivados (código comentado) y la wallet interna se eliminó
 - **Storage:** S3 · **Push:** APNs (iOS) y FCM (Android)
 
 ## 🛠️ Instalación
@@ -73,9 +73,9 @@ La mayoría de resolvers reciben el token como argumento `jwt`, no por cabecera 
 | `/apple` | Apple Sign In (web) |
 | `/kyc` | Verificación de identidad |
 | `/products` | Detección de productos por imagen |
-| `/stripe` | Pagos y webhook de Stripe |
+| `/stripe` | (desactivado) |
 | `/shortcuts` | Integración con Atajos de iOS |
-| `/api/v1/webhooks` | Webhooks de QvaPay y TronDealer |
+| `/api/v1/webhooks` | Webhook de TronDealer (el de QvaPay está desactivado) |
 | `/api/error-logs` | Inbox de errores (admin) |
 | `/api/device-tokens`, `/api/push` | Push notifications |
 | `/admin` | Payouts y utilidades internas |

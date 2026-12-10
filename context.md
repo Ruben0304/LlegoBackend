@@ -41,6 +41,7 @@ cp .env.example .env     # y rellenar
 python main.py           # o: uvicorn main:app --reload --host 0.0.0.0 --port 8000
 ```
 
+- **`ENVIRONMENT` vale `production` si no se define** (cambio del 9 nov): sin él no hay /docs, /redoc, /openapi.json ni GraphiQL. En local hay que poner `ENVIRONMENT=development` en `.env`; `tests/conftest.py` y el CI ya lo fijan.
 - GraphQL: `/graphql` (GraphiQL solo si `environment == "development"`, [main.py:170](main.py:170))
 - SDL en vivo: `GET /graphql/schema` y `GET /graphql/schema.graphql` ([main.py:194](main.py:194))
 - Docs REST: `/docs` — **solo en development** ([main.py:34](main.py:34))
@@ -61,9 +62,7 @@ Obligatorias (sin default — la app no arranca sin ellas), [core/config.py:12](
 
 **Secretos:** ni la URL de MongoDB ni claves en el código (los scripts y seeds leen `MONGODB_URL`
 del entorno; `tests/test_secretos_y_saldo.py` falla si un archivo versionado lleva una URL de
-Mongo con contraseña). `STRIPE_PUBLISHABLE_KEY` debe ser la `pk_`: `GET /stripe/config` solo
-sirve claves `pk_` y responde 503 con cualquier otra (en producción tenía puesta la secreta).
-`depositMoney` es solo para admin: el saldo lo acreditan los webhooks de la pasarela.
+Mongo con contraseña). Stripe está desactivado: `/stripe/config` ya no existe. `depositMoney` se eliminó con la wallet.
 
 El resto tiene default y está agrupado en [core/config.py](core/config.py): Qdrant (`:15`), IA y
 cuotas (`:26`), cash-KYC (`:33`), feature flags de rollout (`:41`), auth (`:64`),
@@ -121,8 +120,8 @@ Colecciones principales y su repo:
 | `branch_delivery_requests` | `BranchDeliveryRequest` | `orders_repository.py:1337` |
 | `payment_attempts` | `PaymentAttempt` | `payments_attempt_repository.py` |
 | `payment_methods` | `PaymentMethod` | `payment_method_repository.py` |
-| `wallet_transactions` | `WalletTransaction` | `wallet_repository.py` |
-| `qvapay_invoices` | `QvaPayInvoice` | `qvapay_repository.py` |
+| `wallet_transactions` | — | **sin código** (wallet eliminada, la colección queda sin uso) |
+| `qvapay_invoices` | `QvaPayInvoice` | `qvapay_repository.py` (**comentado**) |
 | `trondealer_wallets` | `TronDealerWallet` | `trondealer_repository.py` |
 | `pending_payouts` | `PendingPayout` | `payout_repository.py` |
 | `kyc_verifications` | `KycVerification` | `kyc_verification_repository.py` |
@@ -188,11 +187,11 @@ resolver**, llamando en la primera línea a `apply_optional_jwt` / `require_auth
 Por eso casi todos los resolvers declaran un argumento `jwt: String!`: el token viaja en
 la operación, no en la cabecera. Es deliberado (sirve igual para HTTP y para WebSocket).
 
-- JWT: HS256, **dura 30 días**, sin refresh token ([utils/auth.py:18](utils/auth.py:18), [:137](utils/auth.py:137)).
+- JWT: HS256, **dura 30 días**, sin refresh token; lleva el claim `tv` (versión de sesión, ver «Revocación de sesiones» abajo) ([utils/auth.py:18](utils/auth.py:18), [:137](utils/auth.py:137)).
 - `decode_access_token` se traga toda excepción y devuelve `None` ([utils/auth.py:162](utils/auth.py:162)).
 - Roles reales: `customer`, `admin`, `manager`, `risk_admin`.
-- **`role` está hardcodeado a `"customer"` en el registro** ([schema/auth/mutations.py:46](schema/auth/mutations.py:46)).
-  No hay mutation para cambiarlo: los roles admin se ponen a mano en la BD.
+- El registro crea siempre `role="customer"`. No hay mutation para cambiarlo: los roles admin se ponen a mano en la BD.
+- `register` valida con `validar_registro` (`schema/auth/mutations.py`): nombre 1–100, correo con formato y ≤254 (se guarda en minúsculas), contraseña 8–128, teléfono opcional (≤32). Error `VALIDATION_ERROR` en español. El login no aplica la regla de 8.
 - `require_role` se invoca a mano en 43 sitios. No hay `PermissionExtension` ni registro
   central: **si olvidas la llamada, el resolver queda abierto.**
 
@@ -204,6 +203,17 @@ equivalente REST de `require_role(..., ["admin"])`, usado por `/upload/tutorial/
 `require_admin_api_key` ([utils/auth.py:293](utils/auth.py:293)) es una clave estática compartida, solo para
 endpoints REST de ops — **nunca para GraphQL**, porque una clave estática embebida en una
 app distribuida la puede extraer cualquiera.
+
+### Revocación de sesiones (`tokenVersion`)
+
+`users.tokenVersion` existe **solo en el documento Mongo** (no está en `User` ni en `UserType`).
+`create_access_token` añade `tv` leyendo ese valor (lectura fresca). `utils/token_version.py` (`sesion_vigente`)
+rechaza un token cuyo `tv` sea menor que el actual **o cuyo usuario ya no exista** (cuenta borrada); un token sin `tv` se acepta, y un `user_id` que no es ObjectId se trata como vigente. El «no existe» también se cachea. Se comprueba en `apply_optional_jwt`
+(GraphQL, «Sesión caducada», `UNAUTHENTICATED`) y en los chequeos REST (`get_current_user_id_from_header`,
+`require_admin_user_from_header`, `_require_admin` de `admin_tests.py`). Caché por proceso de 30 s (tope 10.000
+entradas): tras `logoutAllSessions(jwt)` los otros workers aceptan el token viejo hasta 30 s. La lectura usa un
+`pymongo.MongoClient` síncrono (timeouts 1 s) porque `require_auth` es síncrono; **si Mongo no responde falla abierto**
+(se acepta el token, pausa de 10 s sin reintentar). Sin flujo de cambio de contraseña, nada más lo incrementa.
 
 ### Convenciones
 
@@ -346,6 +356,9 @@ admin con actualización parcial ([schema/app_config/](schema/app_config/)):
 | Negocios | `businessAppConfig` | `updateBusinessAppConfig` | `business_app_config` |
 | Choferes (AppMensajeros) | `courierAppConfig` | `updateCourierAppConfig` | `courier_app_config` |
 
+`android` lleva además `apkSha256` (opcional, SHA-256 en hex minúsculas; `""` lo borra, `null` no cambia). Es el hash de **un** APK: los APK por arquitectura (`/download/android?abi=`) tienen hashes distintos, así que hoy solo sirve para el universal. LlegoApk lo usará cuando se regenere su schema.
+`setFeedSectionOrden` registra en el log quién cambia el orden de una sección (`user_id`, `section_id`, orden anterior y nuevo).
+
 Cada colección tiene un único documento. Las de cliente y negocios se crearon a mano y su
 mutation falla si no existe; `courier_app_config` nace vacía, así que `courierAppConfig`
 devuelve null (la app no bloquea nada) hasta que la primera `updateCourierAppConfig` crea
@@ -374,10 +387,10 @@ la sucursal mientras estén apagados; al activarlos aparecen sin publicar una ve
 | device_tokens | `/api/device-tokens` | `ADMIN_API_KEY` para listar y `cleanup-invalid`; `/register` y `/unregister` públicos a propósito (equivalen a las mutations públicas `registerDeviceToken`/`unregisterDeviceToken`) |
 | push_notifications | `/api/push` | `ADMIN_API_KEY` (todo el router) |
 | users | `/users` | JWT |
-| stripe | `/stripe` | Bearer manual; `/webhook` por firma de Stripe; `/config` público |
+| stripe | `/stripe` | **desactivado (comentado, no montado)** |
 | product_detection | `/products` | JWT |
 | shortcuts | `/shortcuts` | `X-API-Key` estática |
-| qvapay_webhooks | `/api/v1` | HMAC-SHA256 |
+| qvapay_webhooks | `/api/v1` | **desactivado (comentado, no montado)** |
 | trondealer_webhooks | `/api/v1/webhooks` | HMAC-SHA256 |
 | admin_payouts | `/admin` | Bearer estático (`ADMIN_API_KEY`) |
 | admin_tests | `/admin` | JWT con `role == "admin"` |
@@ -392,7 +405,7 @@ registran el token por GraphQL y el panel solo usa GraphQL y `/upload/promo/*`.
 ### Apple Sign-In web: lista blanca de destinos
 
 `GET /apple/start?redirect_scheme=…` guarda en el `state` a dónde redirigirá
-`POST /apple/callback` con `?token=JWT`. Por eso solo acepta
+`POST /apple/callback` con `?code=<código de un solo uso>&state=…`: el JWT ya NO viaja en la URL. La app canjea el código con `POST /apple/exchange` (`{code, state}` → `{access_token, token_type, user}`; un código dura 60 s, se canjea una vez de forma atómica y se guarda solo su sha256 en `auth_codes`, con índice TTL). Mientras las apps publicadas esperen `?token=`, `APPLE_REDIRECT_LEGACY_TOKEN=true` lo añade además del código (default `false`). Limitación: el `state` vuelve en la misma URL que el código, así que una app que robe el esquema `llego://` puede canjear antes; cerrarlo del todo requiere PKCE. Por eso solo acepta
 ([api/endpoints/apple_auth.py:27](api/endpoints/apple_auth.py:27), [:44](api/endpoints/apple_auth.py:44)):
 
 - `llego` → `llego://auth/callback` (LlegoApk). Es también el default sin parámetro.
@@ -409,6 +422,8 @@ Android tampoco pasa `redirect_scheme=llegobusiness`; tienen que pasarlo para vo
 app/web.
 
 ### IP del cliente y rate limit
+
+**Límites de login y escritura (9 nov).** `login` solo gasta cupo cuando falla (un login correcto no consume): 8 fallos/min por IP+correo y 60 fallos/min por IP; ya no hay límite por correo solo (un tercero no puede bloquear a la víctima desde otra IP). `register` 20/min por IP, `loginWithGoogle`/`loginWithApple` 60/min por IP. Por usuario: `createOrder`/`cancelOrder` 20/min, `initiatePayment`/`confirmPaymentSent` 30/min, `searchUsers` 30/min (valores en `RATE_LIMITS`, `utils/rate_limit.py`). Sin Redis cae a memoria por proceso. Los errores de validación de variables GraphQL salen con `extensions.code = "BAD_USER_INPUT"` y su mensaje (antes se enmascaraban como «Error interno»).
 
 El rate limit por IP (GraphQL `rate_limit_graphql` y el `key_func` REST `get_user_or_ip`,
 [utils/rate_limit.py](utils/rate_limit.py)) y la IP de los logs de errores salen de
@@ -436,10 +451,9 @@ cubo nuevo (§12.14). Orden:
 3. **`request.client.host`** (conexión directa: local, tests). Detrás del edge suele ser la
    IP del proxy, compartida por todos; por eso no se usa `get_remote_address` de slowapi.
 
-Las subscriptions toman la IP del WebSocket. Sigue leyendo el primer `X-Forwarded-For` la
-lista blanca opcional de IPs del webhook de TronDealer
-([api/endpoints/trondealer_webhooks.py:50](api/endpoints/trondealer_webhooks.py:50)); no se tocó
-porque es de la wallet (fuera del MVP) y el webhook exige además la firma HMAC.
+Las subscriptions toman la IP del WebSocket. La lista blanca opcional del webhook de
+TronDealer usa el mismo helper y conserva la validación HMAC. Hay que verificar en staging
+que el edge sobrescriba las cabeceras de IP antes de confiar en ellas.
 
 ---
 
@@ -528,6 +542,30 @@ negocios, siempre con `date` = hoy. Reglas en [services/branch_hours.py](service
   fecha.
 - La mutación valida fecha y horas (las dos o ninguna, `HH:MM`) y las normaliza. Ojo:
   `updateBranch` con `schedule` reescribe `temporaryStatus` (lo borra si no lo manda).
+
+### Borrados y límites de pedidos (9 nov)
+
+- **Pedido en curso** = cualquier estado menos `delivered`, `cancelled` y `rejected_by_store` (`FINAL_ORDER_STATUSES`, `domain/orders.py`; contadores `count_active_for_*` en `orders_repo`).
+- `deleteBranch` falla mientras la sucursal tenga pedidos en curso (desactivarla con `isActive=false` sí vale). `deleteBusiness` tiene el mismo guard.
+- `requestAccountDeletion` falla con pedidos en curso del usuario como cliente, mensajero o dueño. El worker de borrado (`services/account_deletion_worker.py`, cada 24 h y al arrancar) desactiva sus negocios y sucursales antes de borrarlo y aplaza el borrado mientras queden pedidos activos.
+- `createOrder` rechaza métodos de pago que no estén en `ENABLED_PAYMENT_METHOD_TYPES` (`PAYMENT_METHOD_NOT_AVAILABLE`; las sucursales demo se saltan la comprobación) y cualquier `promoCode` no vacío (`PROMO_CODE_INVALID`): no existe ningún sistema de códigos promocionales.
+- El contador de intentos del código de entrega usa `ReturnDocument.AFTER` en el upsert: el primer código erróneo ya dice «incorrecto» y no «demasiados intentos».
+- `searchUsers` para no admins devuelve `savedAddresses=[]` y anula los datos de cuenta ajenos. Roles vigentes: sin primera lectura válida los roles privilegiados se tratan como `customer` (falla cerrada) y la carga se reintenta con backoff.
+
+### Límites, caja y sucursales (9 nov, 2.ª tanda)
+
+- **Cantidad:** 50 por ítem y 200 por pedido (`_assert_order_quantity_limit` en `orders_service.py`; se aplica en `createOrder`, `modify_order_items` y `resubmit_order`).
+- **Caja del efectivo:** al entregar un pedido en efectivo se escribe un registro en la colección `cash_settlements` (`cash_settlement_repository`, `_record_cash_settlement`): total cobrado, comisión (`serviceCharge`) y lo que debe el mensajero. Índice único por pedido. `deliveryEarnings` sigue sin fórmula definida.
+- **Pagos:** `_reserve_attempt` reserva el intento antes de llamar al proveedor (sin carrera). TronDealer valida el token con `trondealer_usdt_contract` (`_is_expected_token`); **pendiente de confirmar con TronDealer: símbolo o contrato, y red BSC o TRON.**
+- **Sucursales:** moneda por defecto `USD`; la transferencia exige cuentas bancarias (`require_transfer_accounts`; `payments/queries` oculta `transfer` si no hay); el KYC de efectivo solo lo cambian el dueño del negocio y admin (reenviar el mismo valor no da error); `deleteBusiness` falla con pedidos en curso en cualquiera de sus sucursales.
+- **Acceso:** `access_checker` ignora a un dueño borrado o inactivo (`_user_can_hold_access`); las subscriptions de pedidos revalidan el acceso con `SubscriptionRevalidator` y cortan con `SubscriptionAccessRevoked`.
+- **Moneda BOTH** exige `exchangeRate` válido al crear la sucursal (`createBranch`, registro de negocios) y al pasar a BOTH en `updateBranch` si no hay una guardada.
+- `registerBusiness` / `registerMultipleBusinesses`: las sucursales heredan `isActive` del negocio (pendiente de aprobación = inactivas) y registran la ubicación con `store_locations_repo.upsert`. Antes esas dos líneas estaban dentro de un comentario por saltos de línea perdidos.
+- Los regex que reciben texto del usuario (tutoriales, errores, búsquedas, métodos de pago) pasan por `re.escape`.
+- **Tracking del mensajero:** `update_status` y `clear_delivery_person` filtran por `expected_delivery_person_id` en el propio update; `confirm_pickup`/`confirm_delivery` cambian primero el estado y después liberan al mensajero o liquidan el efectivo; `updateDeliveryLocation` revalida con `orders_repo.courier_holds_order` (update condicional). Al quitarle un pedido a un mensajero (`_release_courier_tracking`) se borra su `presence:courier:{id}:loc` de ese pedido y su `currentOrderId`. Observación sin tocar: `totalDeliveries` parece sumar 2 por entrega (`complete_delivery` se llama dos veces).
+- `deleteBranch` y `updateBranch(isActive=false)` rechazan la última sucursal activa de un negocio.
+- **Redis:** `utils/rate_limit.py` reintenta conectar cada 30 s en un hilo daemon si falla al arrancar. Los demás módulos leen `rate_limit.redis_client` en cada llamada (`_rl.redis_client`), no una copia al importar. El `limiter` de slowapi (REST) sigue fijando su `storage_uri` al importar y no se reengancha.
+- `scripts/informe_saldos_wallet.py`: informe de solo lectura de los saldos de wallet que quedan en Mongo (decidir después qué hacer con ellos).
 
 ### Código de entrega
 
@@ -645,14 +683,19 @@ iniciar sesión y lo da de baja con `unregisterDeviceToken` al cerrarla. Lógica
 
 ### Métodos y por dónde van
 
+**Desde el 9 nov 2026**: la wallet está eliminada y Stripe y QvaPay están desactivados (código
+comentado y marcado `DESACTIVADO-STRIPE` / `DESACTIVADO-QVAPAY`: `grep` para reactivarlos). Solo
+quedan efectivo, transferencia y, dormido, USDT (TronDealer). Los tests de lo desactivado están
+comentados y la dependencia `stripe` sigue en `requirements`.
+
 | Método | Mutation | Servicio | Confirmación | Colecciones |
 |---|---|---|---|---|
-| efectivo | `initiatePayment` | `payments_service.py` | `confirmCashReceived` (chofer), con posible gate de KYC | `payment_attempts`, `wallet_transactions` |
+| efectivo | `initiatePayment` | `payments_service.py` | `confirmCashReceived` (chofer), con posible gate de KYC | `payment_attempts` |
 | transferencia manual | `initiatePayment` → `AWAITING_PROOF` | `payments_service.py` | `confirmPaymentSent` → `confirmPaymentReceived`, o auto por `confirmTransferByShortcut` | `payment_attempts`, `wallet_transactions` |
-| QvaPay | `initiateQvapayPayment` | `services/payments/qvapay_service.py` | webhook `POST /api/v1/webhooks/qvapay` | `qvapay_invoices`, `pending_payouts` |
+| QvaPay | ~~`initiateQvapayPayment`~~ | **desactivado**: código comentado (`DESACTIVADO-QVAPAY`) | sin webhook | — |
 | USDT (TronDealer) | `initiateTrondealerPayment` | `services/payments/trondealer_service.py` | webhook `POST /api/v1/webhooks/trondealer` | `trondealer_wallets`, `pending_payouts` |
-| Stripe | `initiatePayment` | `payments_service.py` | webhook `POST /stripe/webhook` | `payment_attempts`, `wallet_transactions` |
-| wallet | `initiatePayment` | `payments_service.py` | inmediata, sin webhook | `payment_attempts`, `wallet_transactions` |
+| Stripe | — | **desactivado**: código comentado (`DESACTIVADO-STRIPE`) | sin webhook | — |
+| wallet | — | **eliminada** (9 nov 2026) | — | — |
 
 **QvaPay y TronDealer se saltan por completo el sistema de `PaymentAttempt`.** No crean
 documento en `payment_attempts`; mutan `orders` directamente desde el webhook. Consecuencia
@@ -758,27 +801,27 @@ y todo lo que lee `user_role` del contexto) y los dos chequeos REST de admin usa
 quitar un rol corta el acceso en un minuto sin esperar a que caduque el token. Los roles sin
 privilegios no se comprueban (una cuenta borrada conserva su token de cliente hasta que caduca).
 
-### Wallet
+### Wallet (eliminada)
 
-Los saldos viven **inline** en `User.wallet`, `Branch.wallet` y `Platform.wallet`, todos
-`Dict[str, float]` con claves `local` y `usd`. No hay entidad `Wallet`.
-`wallet_transactions` es el libro mayor.
+Se borró del backend el 9 nov 2026: `WalletService`, `WalletTransactionRepository`, el módulo
+`schema/wallet/` (queries `myWallet`, `myWalletTransactions`, `branchWallet`,
+`branchWalletTransactions`; mutations `transferMoney`, `depositMoney`, `withdrawMoney`,
+`branchTransferMoney`, `branchWithdrawMoney`, `adminSetUserWalletStatus`), el pago con wallet, el
+reembolso a wallet, el cobro de campañas con la wallet de la sucursal y las escrituras en
+`wallet_transactions` (incluida la comisión pendiente del efectivo: ya no queda registro de ella).
 
-`services/wallet_service.py` solo conoce `user` y `branch`. El wallet de plataforma se
-mueve con `db.platform.update_one` crudo desde `PaymentService`
-([services/payments_service.py:170](services/payments_service.py:170), [:1069](services/payments_service.py:1069), [:1703](services/payments_service.py:1703)) — fuera de las garantías de
-`WalletService`.
-
-Las operaciones son `$inc` atómicos con filtro de guarda (`wallet.{currency}: {$gte: amount}`)
-para no dejar saldos negativos; **no** usan transacciones de Mongo salvo que
-`MONGODB_USE_TRANSACTIONS=true`.
+Queda a propósito, porque las apps ya publicadas lo piden en sus fragmentos de `me` y de sucursal:
+`UserType.wallet`, `BranchType.wallet` y `walletStatus`, marcados `deprecation_reason`, y
+`WalletBalanceType` en `schema/wallet/types.py`. Los saldos guardados en `users.wallet`,
+`branches.wallet` y `platform.wallet` siguen en Mongo sin que nada los mueva. **Pendiente de decidir:
+qué se hace con los saldos que ya existan** y dónde se registra la comisión del efectivo.
+Retirar los campos cuando ninguna app los pida.
 
 ### Payouts
 
-Liquidación a negocios de lo cobrado por QvaPay/TronDealer: `pending_payouts` +
-`api/endpoints/admin_payouts.py` (Bearer estático). Para QvaPay con `auto_transfer` y
-`qvapay_platform_pin` configurado, intenta la transferencia automática antes de marcar
-confirmado.
+Liquidación a negocios de lo cobrado por TronDealer: `pending_payouts` +
+`api/endpoints/admin_payouts.py` (Bearer estático). La transferencia automática de QvaPay
+está comentada (`DESACTIVADO-QVAPAY`): el payout se confirma a mano.
 
 ---
 
@@ -799,13 +842,14 @@ de una versión anterior se serviría a quien lo pida.
 ## 9. IA y búsqueda
 
 - **Embeddings e indexado**: `services/embeddings/gemini_service.py`, `qdrant_indexing_service.py`.
-- **Asistente**: `services/ai_assistant_service.py` en dos fases — primero un análisis de
-  intención con salida estructurada (`services/ai_models.py:AiIntentAnalysis`, tipos
-  `search_products`, `search_branches`, `create_draft_order`, `request_details`,
-  `general_response`), luego generación de respuesta. Expuesto por `aiChat` y por una
-  subscription de streaming.
-- **RAG**: `services/ai_rag_service.py`. Se usan Gemini y Anthropic (`anthropic_model`
-  en config); `openai` también está en `requirements.in` (y en el lock `requirements.txt`).
+- **Asistente**: `services/ai_rag_service.py` con **Anthropic** (`anthropic_model` en config), tool use
+  (`search_products`, `search_branches`) y salida estructurada. Expuesto por `aiChat` y por la
+  subscription `aiChatStream`. **No crea pedidos**: el prompt dice "Avoid create_draft_order" y el
+  código que lo hacía está comentado. Los modelos de salida viven en `services/ai_models.py`
+  (también los usa `product_recommendation_service.py`). El antiguo `ai_assistant_service.py`
+  (dos fases, Gemini) estaba sin llamadores y se eliminó.
+- **Gemini** solo se usa para embeddings (`services/embeddings/gemini_service.py`), detección de
+  productos por foto y KYC de efectivo (`services/kyc/gemini_kyc_adapter.py`).
 - **Cuotas**: `services/ai_quota_service.py`, límites `ai_free_lifetime_limit` /
   `ai_pro_monthly_limit`, con tracking anónimo por cabecera `x-device-id`.
 - **Feed y ranking**: `feed_service.py`, `scoring_service.py`, `reranking_service.py`,
@@ -932,7 +976,7 @@ Y entonces o lo declaras en cada tipo GraphQL, o lo excluyes.
 Todos comprobados leyendo el código, no reportados por nadie. Los marcados ✅ se
 arreglaron en la rama `fix/f1-backend-seguridad` (con tests); el resto siguen abiertos.
 
-1. ✅ **Resuelto — `branchTransferMoney` y `branchWithdrawMoney` lanzaban `NameError`
+1. ✅ **Obsoleto desde el 9 nov 2026 (la wallet se eliminó) — `branchTransferMoney` y `branchWithdrawMoney` lanzaban `NameError`
    después de mover el dinero.** Usaban `db.wallet_transactions` sin definir `db`. Ahora
    hacen `db = get_database()` como las otras tres mutations del archivo
    ([schema/wallet/mutations.py:226](schema/wallet/mutations.py:226), [:288](schema/wallet/mutations.py:288)). Arreglo mínimo a propósito: la wallet no es
@@ -940,12 +984,11 @@ arreglaron en la rama `fix/f1-backend-seguridad` (con tests); el resto siguen ab
    mutations que `is_manager = user_id in branch.managerIds` compara un `str` con
    `ObjectId`s, así que solo el dueño del negocio pasa la comprobación.
 
-2. ✅ **Resuelto — las recargas de wallet por Stripe no acreditaban nada.**
-   `WalletRepository.add_balance` fallaba siempre y sumaba en un `wallet.balance` que nadie
-   lee. Ahora acredita en `users.wallet.usd` (o `local`) con un apunte `deposit` en
-   `wallet_transactions`, y una sola vez por cobro: `externalReference` = PaymentIntent o
-   sesión, con índice único (`_create_wallet_indexes`), porque Stripe reintenta los webhooks
-   ([repositories/wallet_repository.py](repositories/wallet_repository.py), `tests/test_recarga_stripe.py`).
+2. **Obsoleto desde el 9 nov 2026 (Stripe está comentado) — Stripe: transacciones en implementación, pendientes de validar en replica set.**
+   El webhook acredita en `users.wallet` con un asiento y marcas por evento y PaymentIntent
+   dentro de una transacción; los pagos de pedidos agrupan también intento, saldos y pedido.
+   Los cobros anteriores sin marca de origen atómico requieren conciliación manual antes
+   de acreditarse. `WalletRepository.add_balance` es legado y no es el camino del webhook.
 
 3. ✅ **Resuelto — endpoints de push y device tokens sin autenticación.** `GET
    /api/device-tokens/`, `DELETE /api/device-tokens/cleanup-invalid` (borraba **todos** los
@@ -979,7 +1022,7 @@ arreglaron en la rama `fix/f1-backend-seguridad` (con tests); el resto siguen ab
    se devuelve.
 
 8. ✅ **Resuelto — Apple Sign-In web aceptaba cualquier `redirect_scheme`**, y
-   `/apple/callback` redirigía allí con `?token=JWT` (robo de sesión con
+   `/apple/callback` redirigía allí con `?token=JWT` (hoy lleva un código de un solo uso, ver §6) (robo de sesión con
    `redirect_scheme=https://atacante/x?`). Ahora hay lista blanca (ver §6). De paso,
    `GET /apple/callback` referenciaba `ANDROID_DEEP_LINK`, inexistente, y respondía 500.
 
