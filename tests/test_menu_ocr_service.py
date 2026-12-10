@@ -35,13 +35,13 @@ os.environ.setdefault("REDIS_URL", "redis://invalid-host-for-tests:6379")
 os.environ.setdefault("JWT_SECRET", "test-jwt-secret-unit-tests-only")
 
 from domain.models import BranchMenu
-from services.menu_ocr_service import (
+from services.menus.menu_ocr_service import (
     decode_image,
     build_payload,
     process_menu,
     MAX_OCR_SIDE,
 )
-from services.menu_ocr_worker import process_pending_menus
+from services.menus.menu_ocr_worker import process_pending_menus
 
 
 class TestDecodeImage(unittest.TestCase):
@@ -141,7 +141,7 @@ class TestBuildPayload(unittest.TestCase):
 
     def test_build_payload_respects_max_lines(self):
         """Test that MAX_LINES limit is respected."""
-        from services.menu_ocr_service import MAX_LINES
+        from services.menus.menu_ocr_service import MAX_LINES
 
         # Create more than MAX_LINES lines with varying confidence
         raw_lines = [
@@ -288,10 +288,10 @@ class TestBuildPayload(unittest.TestCase):
 class TestProcessMenu(unittest.IsolatedAsyncioTestCase):
     """Tests for process_menu function."""
 
-    @patch("services.menu_ocr_service.fetch_image_bytes")
-    @patch("services.menu_ocr_service.decode_image")
-    @patch("services.menu_ocr_service.run_ocr")
-    @patch("services.menu_ocr_service.branch_menus_repo")
+    @patch("services.menus.menu_ocr_service.fetch_image_bytes")
+    @patch("services.menus.menu_ocr_service.decode_image")
+    @patch("services.menus.menu_ocr_service.run_ocr")
+    @patch("services.menus.menu_ocr_service.branch_menus_repo")
     async def test_process_menu_success(
         self,
         mock_repo,
@@ -338,8 +338,8 @@ class TestProcessMenu(unittest.IsolatedAsyncioTestCase):
         mock_fetch.assert_called_once_with("s3://test-image.jpg")
         mock_repo.set_ocr_result.assert_called_once()
 
-    @patch("services.menu_ocr_service.fetch_image_bytes")
-    @patch("services.menu_ocr_service.branch_menus_repo")
+    @patch("services.menus.menu_ocr_service.fetch_image_bytes")
+    @patch("services.menus.menu_ocr_service.branch_menus_repo")
     async def test_process_menu_fetch_error(
         self,
         mock_repo,
@@ -366,9 +366,9 @@ class TestProcessMenu(unittest.IsolatedAsyncioTestCase):
         assert result is False
         mock_repo.set_ocr_failed.assert_called_once()
 
-    @patch("services.menu_ocr_service.fetch_image_bytes")
-    @patch("services.menu_ocr_service.decode_image")
-    @patch("services.menu_ocr_service.branch_menus_repo")
+    @patch("services.menus.menu_ocr_service.fetch_image_bytes")
+    @patch("services.menus.menu_ocr_service.decode_image")
+    @patch("services.menus.menu_ocr_service.branch_menus_repo")
     async def test_process_menu_decode_error(
         self,
         mock_repo,
@@ -397,10 +397,10 @@ class TestProcessMenu(unittest.IsolatedAsyncioTestCase):
         assert result is False
         mock_repo.set_ocr_failed.assert_called_once()
 
-    @patch("services.menu_ocr_service.OCR_TIMEOUT_SECONDS", 0.01)
-    @patch("services.menu_ocr_service.fetch_image_bytes")
-    @patch("services.menu_ocr_service.analyze_image")
-    @patch("services.menu_ocr_service.branch_menus_repo")
+    @patch("services.menus.menu_ocr_service.OCR_TIMEOUT_SECONDS", 0.01)
+    @patch("services.menus.menu_ocr_service.fetch_image_bytes")
+    @patch("services.menus.menu_ocr_service.analyze_image")
+    @patch("services.menus.menu_ocr_service.branch_menus_repo")
     async def test_process_menu_ocr_timeout(self, mock_repo, mock_analyze, mock_fetch):
         """Test menu processing with OCR timeout."""
         mock_fetch.return_value = b"fake_image"
@@ -433,8 +433,8 @@ class TestProcessMenu(unittest.IsolatedAsyncioTestCase):
 class TestProcessPendingMenus(unittest.IsolatedAsyncioTestCase):
     """Tests for process_pending_menus worker function."""
 
-    @patch("services.menu_ocr_worker.branch_menus_repo")
-    @patch("services.menu_ocr_worker.process_menu")
+    @patch("services.menus.menu_ocr_worker.branch_menus_repo")
+    @patch("services.menus.menu_ocr_worker.process_menu")
     async def test_process_pending_menus_batch_limit(
         self,
         mock_process_menu,
@@ -467,8 +467,8 @@ class TestProcessPendingMenus(unittest.IsolatedAsyncioTestCase):
         assert result == 3
         assert mock_repo.claim_next_pending.call_count == 3  # Exactly 3 claims (loop ends after batch_limit)
 
-    @patch("services.menu_ocr_worker.branch_menus_repo")
-    @patch("services.menu_ocr_worker.process_menu")
+    @patch("services.menus.menu_ocr_worker.branch_menus_repo")
+    @patch("services.menus.menu_ocr_worker.process_menu")
     async def test_process_pending_menus_no_pending(
         self,
         mock_process_menu,
@@ -482,8 +482,8 @@ class TestProcessPendingMenus(unittest.IsolatedAsyncioTestCase):
 
         assert result == 0
 
-    @patch("services.menu_ocr_worker.branch_menus_repo")
-    @patch("services.menu_ocr_worker.process_menu")
+    @patch("services.menus.menu_ocr_worker.branch_menus_repo")
+    @patch("services.menus.menu_ocr_worker.process_menu")
     async def test_process_pending_menus_continues_after_failure(
         self,
         mock_process_menu,
@@ -550,7 +550,7 @@ class TestOCRIntegration(unittest.TestCase):
 
         # Decode and run OCR
         rgb = decode_image(img_bytes)
-        from services.menu_ocr_service import run_ocr
+        from services.menus.menu_ocr_service import run_ocr
 
         lines = run_ocr(rgb)
 

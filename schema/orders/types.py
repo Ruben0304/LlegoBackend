@@ -13,7 +13,7 @@ from schema.branches.types import BranchType, CoordinatesType
 from schema.businesses.types import BusinessType
 from schema.users.types import UserType
 from schema.wallet.types import WalletBalanceType
-from services.orders_utils import (
+from services.orders.utils import (
     calculate_delivery_fee_h3,
     effective_order_deadline,
     haversine_distance,

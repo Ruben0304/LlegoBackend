@@ -16,7 +16,7 @@ from repositories import (
     products_repo,
     searches_repo,
 )
-from services.scoring_service import scoring_service
+from services.discovery.scoring_service import scoring_service
 from utils.cache import mem_cache
 
 
@@ -997,7 +997,7 @@ class FeedService:
             # 1) Preferred: a single search against the user's precomputed taste
             #    vector (recalculated nightly). Captures the full weighted/decayed
             #    history, not just the latest favorites+cart.
-            from services.taste_vector_service import get_user_taste_vector
+            from services.discovery.taste_vector_service import get_user_taste_vector
 
             taste_vector = await get_user_taste_vector(user_id)
             if taste_vector:
@@ -1079,7 +1079,7 @@ class FeedService:
 
             # Diversify so the section is not flooded by a single branch/category
             # (nearest-neighbours cluster heavily). Relevance still dominates.
-            from services.recommendation_diversity import diversify
+            from services.discovery.recommendation_diversity import diversify
 
             def _branch_key(sp):
                 bid = getattr(sp.product, "branchId", None)

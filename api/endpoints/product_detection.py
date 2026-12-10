@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 
-from services.product_detection_service import (
+from services.ai.product_detection_service import (
     DetectedProductList,
     detect_from_menu,
     detect_from_showcase,

@@ -16,7 +16,7 @@ from schema.pagination import (
     decode_scored_cursor,
     encode_scored_cursor,
 )
-from services.scoring_service import scoring_service
+from services.discovery.scoring_service import scoring_service
 from utils.graphql_auth import apply_optional_jwt
 from utils.serialization import to_strawberry_dict
 from utils.rate_limit import rate_limit_graphql
@@ -273,8 +273,8 @@ class ProductQuery:
                 )
 
         if use_vector_search:
-            from services.reranking_service import reranking_service
-            from services.vector_search_service import VectorSearchService
+            from services.discovery.reranking_service import reranking_service
+            from services.discovery.vector_search_service import VectorSearchService
 
             try:
                 vector_service = VectorSearchService()
@@ -403,7 +403,7 @@ class ProductQuery:
         if limit is not None:
             limit = min(max(limit, 0), 200)  # tope: limit=100000 se aceptaba
         from schema.products.types import ProductRecommendationType
-        from services.product_recommendation_service import (
+        from services.ai.product_recommendation_service import (
             product_recommendation_service,
         )
 

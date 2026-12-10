@@ -1,6 +1,6 @@
 """Registro de socios: solicitudes para vender en Llegó o ser mensajero.
 
-Cubre services/partner_requests_service.py y schema/partner_requests/:
+Cubre services/access/partner_requests_service.py y schema/partner_requests/:
 envío (teléfono normalizado, email de la cuenta, una sola solicitud activa por
 tipo), permisos del Panel Admin y lo que da aprobar o rechazar (mensajero
 aprobado en delivery_persons, negocios pendientes aprobados).
@@ -31,7 +31,7 @@ from pymongo.errors import DuplicateKeyError
 
 import schema.partner_requests.mutations as pr_mutations
 import schema.partner_requests.queries as pr_queries
-import services.partner_requests_service as service
+import services.access.partner_requests_service as service
 from core.config import settings
 from domain.partner_requests import (
     PartnerRequest,
@@ -131,7 +131,7 @@ def repos(monkeypatch):
     monkeypatch.setattr(service, "delivery_persons_repo", couriers)
     monkeypatch.setattr(service, "approve_pending_businesses_of_owner", approve_businesses)
     # has_courier_access (myPartnerAccess) lee el registro por su propio import.
-    import services.courier_access as courier_access
+    import services.access.courier_access as courier_access
 
     monkeypatch.setattr(courier_access, "delivery_persons_repo", couriers)
     return SimpleNamespace(
@@ -554,7 +554,7 @@ def test_mongo_approve_user_creates_or_updates_the_courier_record(mongo_db):
     from bson import ObjectId
 
     from repositories.orders_repository import DeliveryPersonRepository
-    from services.courier_access import is_approved_courier
+    from services.access.courier_access import is_approved_courier
 
     repo = DeliveryPersonRepository()
     legacy_user = "507f1f77bcf86cd799439031"

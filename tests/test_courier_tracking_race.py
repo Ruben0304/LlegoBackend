@@ -26,7 +26,7 @@ from bson import ObjectId
 
 from domain.orders import OrderStatus
 from repositories.orders_repository import DeliveryPersonRepository, OrderRepository
-from services.orders_service import OrderService, OrderValidationError
+from services.orders.service import OrderService, OrderValidationError
 from utils import rate_limit
 
 ORDER_ID = str(ObjectId())
@@ -239,7 +239,7 @@ def test_desasignar_limpia_posicion_y_pedido_actual(monkeypatch):
     svc = OrderService()
     svc.delivery_repo = SimpleNamespace(clear_current_order=AsyncMock())
     antes, despues = _antes_despues()
-    monkeypatch.setattr("services.courier_push.notify_courier_unassigned", AsyncMock())
+    monkeypatch.setattr("services.couriers.courier_push.notify_courier_unassigned", AsyncMock())
     run(svc._notify_courier_unassigned(antes, despues, "modified"))
     svc.delivery_repo.clear_current_order.assert_awaited_once_with(COURIER_ID, ORDER_ID)
     assert f"presence:courier:{COURIER_ID}:loc" not in fake.data

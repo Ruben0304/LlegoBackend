@@ -1,7 +1,7 @@
 """Lógica pura del override diario de horario de una sucursal (`temporaryStatus`).
 
 Sin Mongo ni Strawberry, para poder testearla aislada (mismo criterio que
-`services/orders_utils.py`). La usan `OrderService` (¿está abierta la sucursal
+`services/orders/utils.py`). La usan `OrderService` (¿está abierta la sucursal
 ahora / a la hora programada?) y `schema/branches/utils.py` (qué override se
 expone a los clientes).
 

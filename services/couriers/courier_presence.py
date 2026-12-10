@@ -101,7 +101,7 @@ def fetch_online_couriers_sync() -> Dict[str, Optional[Tuple[float, float]]]:
     `updateDeliveryLocation`, `setDeliveryOnlineStatus` y el sondeo de
     `availableOrdersForDelivery` (la app lo hace cada ~5 s con el mapa
     abierto). La posición sale de `:loc` si existe. La usa la push de "nuevo
-    pedido disponible" (services/courier_push.py). Sync: llamar con
+    pedido disponible" (services/couriers/courier_push.py). Sync: llamar con
     `asyncio.to_thread`.
     """
     if _rl.redis_client is None:

@@ -1,7 +1,7 @@
 """KYC del efectivo: la evidencia tiene que ser una foto subida por el propio usuario."""
 import pytest
 
-from services.payments_service import PaymentService
+from services.payments.service import PaymentService
 
 UID = "a" * 24
 

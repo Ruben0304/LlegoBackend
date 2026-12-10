@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from services.vector_search_service import VectorSearchService, VectorSearchResult
+from services.discovery.vector_search_service import VectorSearchService, VectorSearchResult
 
 # The chat tests at the bottom import AiRagService, which pulls in the Anthropic
 # SDK. Skip just those where it isn't installed instead of losing the whole file.
@@ -423,7 +423,7 @@ class MockVectorSearch:
 
 def build_chat(vector_search, keyword_map=None, keyword_raises=False):
     """AiRagService with retrieval mocked and no __init__ (no API key needed)."""
-    from services.ai_rag_service import AiRagService
+    from services.ai.ai_rag_service import AiRagService
 
     class ChatUnderTest(AiRagService):
         def __init__(self):

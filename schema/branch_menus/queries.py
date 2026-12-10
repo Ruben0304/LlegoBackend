@@ -6,7 +6,7 @@ import strawberry
 from strawberry.types import Info
 
 from repositories import branch_menus_repo
-from services.menu_search_service import search_menus
+from services.menus.menu_search_service import search_menus
 from utils.graphql_auth import apply_optional_jwt
 from utils.rate_limit import rate_limit_graphql
 
@@ -37,7 +37,7 @@ class BranchMenuQuery:
 
         # Try to check access
         try:
-            from services.access_checker import access_checker
+            from services.access.access_checker import access_checker
 
             has_access, _ = await access_checker.check_branch_access(user_id, branch_id)
             if has_access:
@@ -80,7 +80,7 @@ class BranchMenuQuery:
         # Only branches of approved businesses are searchable. No try/except on
         # purpose: if this lookup fails the search must fail, not widen its scope.
         if branch_tipo:
-            from services.feed_service import feed_service
+            from services.discovery.feed_service import feed_service
 
             branch_ids = list(await feed_service.get_branch_ids_by_tipo(branch_tipo))
         else:

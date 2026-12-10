@@ -23,7 +23,7 @@ from clients import (
 )
 from repositories import branches_repo, businesses_repo
 from services.embeddings.gemini_service import GeminiEmbeddingService
-from services.qdrant_payloads import (
+from services.discovery.qdrant_payloads import (
     branch_embedding_text,
     branch_payload,
     business_embedding_text,

@@ -11,7 +11,7 @@ from core.config import settings
 from repositories import branches_repo, businesses_repo, searches_repo
 from repositories.orders_repository import orders_repo
 from schema.branches.types import BranchTipo, BranchType, CoordinatesType
-from services.orders_utils import compute_fee_recommendation
+from services.orders.utils import compute_fee_recommendation
 from utils.graphql_auth import apply_optional_jwt, require_auth
 from utils.serialization import to_strawberry_dict
 from utils.s3 import get_public_image_variant_url, get_public_url
@@ -125,7 +125,7 @@ class BusinessQuery:
 
         if use_vector_search:
             # Use vector search
-            from services.vector_search_service import VectorSearchService
+            from services.discovery.vector_search_service import VectorSearchService
 
             vector_service = VectorSearchService()
             business_ids = await vector_service.search_businesses(query, limit=limit)

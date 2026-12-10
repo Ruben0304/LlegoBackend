@@ -24,7 +24,7 @@ from pymongo.errors import ServerSelectionTimeoutError
 from strawberry.extensions import SchemaExtension
 
 from schema.extensions import UNEXPECTED_ERROR_MESSAGE, MaskUnexpectedErrors
-from services.courier_access import CourierNotApprovedError
+from services.access.courier_access import CourierNotApprovedError
 
 CAPTURED: List = []
 

@@ -6,7 +6,7 @@ disponibles, aceptarlos y recogerlos. Ahora hace falta ser **mensajero aprobado*
 
 - La fuente de verdad es `delivery_persons.approved` (domain/orders.py:DeliveryPerson).
   `True` lo pone aprobar una solicitud COURIER del registro de socios
-  (services/partner_requests_service.py); `False`, rechazarla.
+  (services/access/partner_requests_service.py); `False`, rechazarla.
 - Un registro sin el campo (`None`) es anterior al registro de socios: cuenta como
   aprobado, para que los mensajeros que ya trabajaban no pierdan el acceso.
 - Sin registro no hay acceso, y ya no se crea uno automáticamente al primer uso.

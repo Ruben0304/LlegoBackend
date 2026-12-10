@@ -4,7 +4,7 @@ Payload enrichment does not change the vectors, so this uses Qdrant's
 `set_payload` (a cheap merge) instead of re-embedding every entity through
 Gemini. It walks every point already in each collection, looks up the matching
 MongoDB document, and writes the canonical enriched payload built by
-`services.qdrant_payloads`.
+`services.discovery.qdrant_payloads`.
 
 Run once after deploying the payload-enrichment change:
 
@@ -30,7 +30,7 @@ from clients import (  # noqa: E402
     get_database,
     get_qdrant_client,
 )
-from services.qdrant_payloads import (  # noqa: E402
+from services.discovery.qdrant_payloads import (  # noqa: E402
     branch_payload,
     business_payload,
     product_payload,

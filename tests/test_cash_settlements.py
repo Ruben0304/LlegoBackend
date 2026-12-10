@@ -8,7 +8,7 @@ from bson import ObjectId
 from orders_patch import patch_orders
 
 import repositories.cash_settlement_repository as repo_mod
-import services.orders_service as mod
+import services.orders.service as mod
 from domain.orders import OrderStatus
 from repositories.cash_settlement_repository import cash_settlements_repo
 

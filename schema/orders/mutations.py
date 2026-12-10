@@ -27,9 +27,9 @@ from repositories.orders_repository import (
     orders_repo,
 )
 from repositories.vehicle_repository import vehicles_repo
-from services.access_checker import access_checker
-from services.courier_access import require_courier
-from services.orders_service import OrderValidationError, order_service
+from services.access.access_checker import access_checker
+from services.access.courier_access import require_courier
+from services.orders.service import OrderValidationError, order_service
 from utils.graphql_auth import apply_optional_jwt, require_auth, require_role
 from utils import rate_limit as _rl
 from utils.rate_limit import rate_limit_graphql
@@ -524,7 +524,7 @@ class OrderMutation:
             # Se enruta al flujo propio, que ademas limpia el mensajero asignado
             # (antes quedaba puesto y el pedido no lo podia tomar nadie mas).
             # Es una operacion de chofer: exige mensajero aprobado, igual que
-            # rejectOrderForPayment (services/courier_access.py).
+            # rejectOrderForPayment (services/access/courier_access.py).
             if new_status == OrderStatus.AWAITING_DELIVERY_ACCEPTANCE:
                 await require_courier(info, user_id)
                 order = await order_service.reject_order_for_payment(
@@ -773,7 +773,7 @@ class OrderMutation:
         await delivery_persons_repo.assign_order(input.deliveryPersonId, input.orderId)
 
         # Push al chofer: nadie más le avisa de que tiene un pedido nuevo.
-        from services.courier_push import notify_courier_assigned_by_admin
+        from services.couriers.courier_push import notify_courier_assigned_by_admin
 
         await notify_courier_assigned_by_admin(order)
 

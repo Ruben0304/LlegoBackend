@@ -5,7 +5,7 @@ import asyncio
 import logging
 
 from strawberry.types import Info
-from services.access_checker import access_checker
+from services.access.access_checker import access_checker
 from utils.graphql_auth import require_auth
 
 from .types import (
@@ -17,12 +17,12 @@ from .types import (
     order_to_type,
 )
 from repositories.orders_repository import orders_repo, delivery_persons_repo
-from services.access_checker import access_checker
-from services.courier_presence import (
+from services.access.access_checker import access_checker
+from services.couriers.courier_presence import (
     enrich_courier_snapshot as _enrich_courier_snapshot,
     fetch_courier_presence_snapshot_sync as _redis_fetch_courier_presence_snapshot_sync,
 )
-from services.orders_service import order_service
+from services.orders.service import order_service
 from repositories import users_repo
 from utils.subscription_guard import SubscriptionRevalidator
 from bson import ObjectId

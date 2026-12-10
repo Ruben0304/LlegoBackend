@@ -22,7 +22,7 @@ import pytest
 from bson import ObjectId
 
 from domain.orders import OrderStatus
-from services.orders_service import OrderService
+from services.orders.service import OrderService
 
 USER_ID = str(ObjectId())
 COURIER_ID = str(ObjectId())

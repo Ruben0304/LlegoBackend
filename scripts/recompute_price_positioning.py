@@ -22,7 +22,7 @@ from clients import (  # noqa: E402
     connect_to_qdrant,
     ensure_collections_and_indexes,
 )
-from services.price_positioning_service import compute_price_positioning  # noqa: E402
+from services.discovery.price_positioning_service import compute_price_positioning  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 

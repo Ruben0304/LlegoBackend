@@ -76,6 +76,6 @@ async def complete_order_payment(order_id: str, attempt_id: str) -> None:
     ACCEPTED con plazo nuevo solo si el pedido esperaba el pago, y si no (p. ej.
     ya cancelado) registra el pago y marca el pedido para reembolso.
     """
-    from services.orders_service import order_service
+    from services.orders.service import order_service
 
     await order_service.mark_order_paid(str(order_id), str(attempt_id))

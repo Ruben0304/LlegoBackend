@@ -20,7 +20,7 @@ os.environ.setdefault("AWS_SECRET_ACCESS_KEY", "test")
 os.environ.setdefault("S3_BUCKET_NAME", "test")
 
 import schema.orders.queries as queries
-from services.orders_service import order_service
+from services.orders.service import order_service
 
 ORDER_ID = "507f1f77bcf86cd799439011"
 BRANCH_ID = "507f1f77bcf86cd799439012"
@@ -150,11 +150,11 @@ def test_get_order_tracking_bypass_authorization_skips_ownership_check(monkeypat
         order_service.orders_repo, "get_by_id", AsyncMock(return_value=_mock_order())
     )
     monkeypatch.setattr(
-        "services.orders_service.branches_repo.get_by_id",
+        "services.orders.service.branches_repo.get_by_id",
         AsyncMock(return_value=_mock_branch()),
     )
     monkeypatch.setattr(
-        "services.orders_service.businesses_repo.get_by_id",
+        "services.orders.service.businesses_repo.get_by_id",
         AsyncMock(return_value=_mock_business(owner_id="not-the-caller")),
     )
 
@@ -171,11 +171,11 @@ def test_get_order_tracking_without_bypass_still_enforces_ownership(monkeypatch)
         order_service.orders_repo, "get_by_id", AsyncMock(return_value=_mock_order())
     )
     monkeypatch.setattr(
-        "services.orders_service.branches_repo.get_by_id",
+        "services.orders.service.branches_repo.get_by_id",
         AsyncMock(return_value=_mock_branch()),
     )
     monkeypatch.setattr(
-        "services.orders_service.businesses_repo.get_by_id",
+        "services.orders.service.businesses_repo.get_by_id",
         AsyncMock(return_value=_mock_business(owner_id="not-the-caller")),
     )
 

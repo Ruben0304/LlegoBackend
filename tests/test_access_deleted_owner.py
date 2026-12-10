@@ -21,7 +21,7 @@ os.environ.setdefault("S3_BUCKET_NAME", "test")
 import pytest
 from bson import ObjectId
 
-import services.access_checker as ac
+import services.access.access_checker as ac
 
 OWNER = ObjectId()
 MANAGER = ObjectId()

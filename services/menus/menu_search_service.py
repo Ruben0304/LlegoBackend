@@ -4,7 +4,7 @@ from typing import Optional
 
 from domain.models import BranchMenu
 from repositories import branch_menus_repo
-from services.menu_ocr_utils import query_terms, search_lines
+from services.menus.menu_ocr_utils import query_terms, search_lines
 
 MIN_QUERY_CHARS = 3
 MAX_RESULTS = 20

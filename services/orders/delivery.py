@@ -16,8 +16,8 @@ from domain.orders import (
     PaymentStatus,
 )
 from repositories.cash_settlement_repository import cash_settlements_repo
-from services.access_checker import access_checker
-from services.courier_access import CourierNotApprovedError
+from services.access.access_checker import access_checker
+from services.access.courier_access import CourierNotApprovedError
 from utils import rate_limit
 from services.orders.common import (  # noqa: F401  (se reexportan)
     MAX_DELIVERY_CODE_ATTEMPTS,
@@ -42,7 +42,7 @@ class OrderDeliveryMixin:
         Antes cualquier usuario autenticado quedaba registrado como mensajero en
         su primera operación de chofer. Ahora los registros nacen al aprobar una
         solicitud COURIER del registro de socios (o, para admin/manager, en
-        `services.courier_access.require_courier`, que los resolvers llaman antes
+        `services.access.courier_access.require_courier`, que los resolvers llaman antes
         de llegar aquí). Sin registro, COURIER_NOT_APPROVED.
         """
         dp = await self.delivery_repo.get_by_user_id(user_id)

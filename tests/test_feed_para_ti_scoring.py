@@ -9,7 +9,7 @@ import pytest
 os.environ.setdefault("MONGODB_URL", "mongodb://localhost:27017")
 os.environ.setdefault("GEMINI_API_KEY", "test-key")
 
-from services.feed_service import feed_service
+from services.discovery.feed_service import feed_service
 
 
 @pytest.mark.asyncio
@@ -87,31 +87,31 @@ async def test_para_ti_prioritizes_affinity_and_filters_by_radius(monkeypatch):
         ]
 
     monkeypatch.setattr(
-        "services.feed_service.searches_repo.get_user_searches",
+        "services.discovery.feed_service.searches_repo.get_user_searches",
         mock_get_user_searches,
     )
     monkeypatch.setattr(
-        "services.feed_service.favorites_cart_repo.get_by_user",
+        "services.discovery.feed_service.favorites_cart_repo.get_by_user",
         mock_get_by_user,
     )
     monkeypatch.setattr(
-        "services.feed_service.branch_likes_repo.get_by_user",
+        "services.discovery.feed_service.branch_likes_repo.get_by_user",
         mock_get_branch_likes,
     )
     monkeypatch.setattr(
-        "services.feed_service.products_repo.get_by_ids",
+        "services.discovery.feed_service.products_repo.get_by_ids",
         mock_get_by_ids,
     )
     monkeypatch.setattr(
-        "services.feed_service.searches_repo.get_recent_activity",
+        "services.discovery.feed_service.searches_repo.get_recent_activity",
         mock_recent_search_activity,
     )
     monkeypatch.setattr(
-        "services.feed_service.favorites_cart_repo.get_recent_activity",
+        "services.discovery.feed_service.favorites_cart_repo.get_recent_activity",
         mock_recent_favorite_activity,
     )
     monkeypatch.setattr(
-        "services.feed_service.scoring_service.score_products_by_branch",
+        "services.discovery.feed_service.scoring_service.score_products_by_branch",
         mock_score_products_by_branch,
     )
 
@@ -194,31 +194,31 @@ async def test_te_podria_gustar_prioritizes_adjacent_affinity_without_repeating(
         ]
 
     monkeypatch.setattr(
-        "services.feed_service.searches_repo.get_user_searches",
+        "services.discovery.feed_service.searches_repo.get_user_searches",
         mock_get_user_searches,
     )
     monkeypatch.setattr(
-        "services.feed_service.favorites_cart_repo.get_by_user",
+        "services.discovery.feed_service.favorites_cart_repo.get_by_user",
         mock_get_by_user,
     )
     monkeypatch.setattr(
-        "services.feed_service.branch_likes_repo.get_by_user",
+        "services.discovery.feed_service.branch_likes_repo.get_by_user",
         mock_get_branch_likes,
     )
     monkeypatch.setattr(
-        "services.feed_service.products_repo.get_by_ids",
+        "services.discovery.feed_service.products_repo.get_by_ids",
         mock_get_by_ids,
     )
     monkeypatch.setattr(
-        "services.feed_service.searches_repo.get_recent_activity",
+        "services.discovery.feed_service.searches_repo.get_recent_activity",
         mock_recent_search_activity,
     )
     monkeypatch.setattr(
-        "services.feed_service.favorites_cart_repo.get_recent_activity",
+        "services.discovery.feed_service.favorites_cart_repo.get_recent_activity",
         mock_recent_favorite_activity,
     )
     monkeypatch.setattr(
-        "services.feed_service.scoring_service.score_products_by_branch",
+        "services.discovery.feed_service.scoring_service.score_products_by_branch",
         mock_score_products_by_branch,
     )
 
@@ -314,31 +314,31 @@ async def test_basado_busquedas_prioritizes_search_affinity_over_global_populari
         return {}
 
     monkeypatch.setattr(
-        "services.feed_service.searches_repo.get_user_click_preferences",
+        "services.discovery.feed_service.searches_repo.get_user_click_preferences",
         mock_search_click_preferences,
     )
     monkeypatch.setattr(
-        "services.feed_service.searches_repo.get_user_searches",
+        "services.discovery.feed_service.searches_repo.get_user_searches",
         mock_get_user_searches,
     )
     monkeypatch.setattr(
-        "services.feed_service.favorites_cart_repo.get_by_user",
+        "services.discovery.feed_service.favorites_cart_repo.get_by_user",
         mock_get_by_user,
     )
     monkeypatch.setattr(
-        "services.feed_service.branch_likes_repo.get_by_user",
+        "services.discovery.feed_service.branch_likes_repo.get_by_user",
         mock_get_branch_likes,
     )
     monkeypatch.setattr(
-        "services.feed_service.products_repo.get_by_ids",
+        "services.discovery.feed_service.products_repo.get_by_ids",
         mock_get_by_ids,
     )
     monkeypatch.setattr(
-        "services.feed_service.searches_repo.get_recent_activity",
+        "services.discovery.feed_service.searches_repo.get_recent_activity",
         mock_recent_search_activity,
     )
     monkeypatch.setattr(
-        "services.feed_service.favorites_cart_repo.get_recent_activity",
+        "services.discovery.feed_service.favorites_cart_repo.get_recent_activity",
         mock_recent_favorite_activity,
     )
 

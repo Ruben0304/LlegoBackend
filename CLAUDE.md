@@ -99,7 +99,7 @@ fallos nuevos sin un comentario que explique por qué fallan.
 - Lógica de negocio en `services/`; persistencia en `repositories/`; proveedores externos en `clients/`.
 - Scripts de un solo uso, seeds y migraciones en `scripts/`.
 - Importa los repositorios desde las instancias ya exportadas en `repositories/__init__.py`.
-- Extrae la lógica pura a funciones testeables sin Mongo (`services/orders_utils.py`,
+- Extrae la lógica pura a funciones testeables sin Mongo (`services/orders/utils.py`,
   `services/user_metrics.py` son el precedente).
 
 ## Avisos críticos

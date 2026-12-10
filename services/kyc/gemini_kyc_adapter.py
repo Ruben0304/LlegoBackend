@@ -15,7 +15,7 @@ from pydantic import BaseModel, ValidationError
 
 from clients.gemini_client import get_gemini_client
 from core.config import settings
-from services.error_analysis_service import sanitize_sensitive_data
+from services.ai.error_analysis_service import sanitize_sensitive_data
 
 logger = logging.getLogger(__name__)
 

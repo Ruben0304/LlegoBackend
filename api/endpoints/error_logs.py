@@ -13,7 +13,7 @@ from domain.error_logs import (
 )
 from repositories.error_log_repository import error_log_repo
 from utils.auth import require_admin_api_key
-from services.error_analysis_service import error_analysis_service, sanitize_sensitive_data
+from services.ai.error_analysis_service import error_analysis_service, sanitize_sensitive_data
 
 # Everything here except the mobile intake exposes or mutates internal
 # diagnostics — stack traces, client IPs, user ids — or sends real push

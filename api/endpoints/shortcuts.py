@@ -9,7 +9,7 @@ from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from core.config import settings
-from services.shortcut_transfer_service import shortcut_transfer_service
+from services.payments.shortcut_transfer_service import shortcut_transfer_service
 
 logger = logging.getLogger(__name__)
 

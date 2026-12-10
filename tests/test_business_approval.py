@@ -28,7 +28,7 @@ os.environ.setdefault("S3_BUCKET_NAME", "test")
 import pytest
 
 import schema.businesses.mutations as business_mutations
-import services.business_approval as business_approval
+import services.access.business_approval as business_approval
 from core.config import settings
 from schema.branches.inputs import BranchScheduleInput, CoordinatesInput, DayRangeInput, TimeRangeInput
 from schema.branches.types import BranchTipo
@@ -341,6 +341,6 @@ def test_approving_a_business_request_approves_only_pending_businesses(stores):
 @pytest.fixture(autouse=True)
 def _sin_stores_location(monkeypatch):
     """Aprobar o rechazar activa o desactiva también la ubicación de las sucursales."""
-    import services.business_approval as aprobacion
+    import services.access.business_approval as aprobacion
 
     monkeypatch.setattr(aprobacion.store_locations_repo, "set_active", AsyncMock())

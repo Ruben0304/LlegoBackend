@@ -17,9 +17,9 @@ from pymongo.errors import DuplicateKeyError
 
 from clients import mongodb_client
 from repositories import branch_menus_repo
-from services.menu_ocr_utils import build_index_fields
-from services.menu_ocr_worker import process_pending_menus
-from services.menu_search_service import search_menus
+from services.menus.menu_ocr_utils import build_index_fields
+from services.menus.menu_ocr_worker import process_pending_menus
+from services.menus.menu_search_service import search_menus
 
 pytestmark = pytest.mark.asyncio
 
@@ -140,7 +140,7 @@ async def test_real_ocr_worker_persists_searchable_results(menu_db):
     image.save(content, format="PNG")
     branch_id = str(ObjectId())
     menu, _ = await branch_menus_repo.upsert_image(branch_id, f"branch_menus/{branch_id}/real.jpg")
-    with patch("services.menu_ocr_service.fetch_image_bytes", AsyncMock(return_value=content.getvalue())):
+    with patch("services.menus.menu_ocr_service.fetch_image_bytes", AsyncMock(return_value=content.getvalue())):
         assert await process_pending_menus(batch_limit=1) == 1
     saved = await branch_menus_repo.get_by_id(str(menu.id))
     assert saved.ocrStatus == "done"
@@ -154,7 +154,7 @@ async def test_real_ocr_worker_persists_searchable_results(menu_db):
 
 async def test_fetch_failure_is_recorded_without_requeue(menu_db):
     failed, _ = await branch_menus_repo.upsert_image(str(ObjectId()), "branch_menus/broken.jpg")
-    with patch("services.menu_ocr_service.fetch_image_bytes", AsyncMock(side_effect=RuntimeError("S3 unavailable"))):
+    with patch("services.menus.menu_ocr_service.fetch_image_bytes", AsyncMock(side_effect=RuntimeError("S3 unavailable"))):
         assert await process_pending_menus(batch_limit=1) == 0
     saved = await branch_menus_repo.get_by_id(str(failed.id))
     assert saved.ocrStatus == "failed"
@@ -193,7 +193,7 @@ async def test_http_upload_graphql_permissions_search_toggle_and_delete(menu_db,
             assert response.status_code == 200, response.text
             return response.json()
 
-        with patch("utils.s3.get_s3_client", return_value=s3), patch("services.menu_ocr_service.get_s3_client", return_value=s3):
+        with patch("utils.s3.get_s3_client", return_value=s3), patch("services.menus.menu_ocr_service.get_s3_client", return_value=s3):
             response = await http.post("/upload/branch-menu/image", data={"branch_id": str(branch)}, files={"image": ("menu.png", content.getvalue(), "image/png")})
             assert response.status_code == 401
             response = await http.post("/upload/branch-menu/image", headers={"Authorization": f"Bearer {stranger_token}"}, data={"branch_id": str(branch)}, files={"image": ("menu.png", content.getvalue(), "image/png")})

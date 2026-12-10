@@ -6,7 +6,7 @@ from qdrant_client.models import PointStruct
 
 from clients import delete_by_mongo_id, get_qdrant_client
 from services.embeddings.gemini_service import GeminiEmbeddingService
-from services.qdrant_payloads import (
+from services.discovery.qdrant_payloads import (
     branch_embedding_text,
     branch_payload,
     business_embedding_text,

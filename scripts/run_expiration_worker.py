@@ -36,7 +36,7 @@ async def main():
     try:
         # Import here to avoid issues with dependencies
         from clients.mongodb_client import connect_to_mongo, close_mongo_connection
-        from services.access_expiration_worker import expire_old_accesses
+        from services.access.access_expiration_worker import expire_old_accesses
         
         # Connect to MongoDB
         print("📡 Conectando a MongoDB...")

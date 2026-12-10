@@ -41,7 +41,7 @@ async def _test_quiero_pizza_espaguetti():
     from clients.mongodb_client import connect_to_mongo
     from clients.qdrant_client import connect_to_qdrant
     from clients.gemini_client import connect_to_gemini
-    from services.ai_rag_service import AiRagService
+    from services.ai.ai_rag_service import AiRagService
 
     await connect_to_mongo()
     await connect_to_qdrant()

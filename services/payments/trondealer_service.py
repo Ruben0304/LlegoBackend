@@ -49,7 +49,7 @@ async def _publish_branch_order_changed(order_id) -> None:
     OrderService: avisa en vivo a la app de negocios (branchOrderUpdated).
     Nunca lanza: el pago ya quedó registrado."""
     try:
-        from services.orders_service import order_service
+        from services.orders.service import order_service
 
         await order_service.publish_branch_order_changed(str(order_id))
     except Exception as exc:  # noqa: BLE001

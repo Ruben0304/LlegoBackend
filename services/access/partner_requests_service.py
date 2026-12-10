@@ -8,7 +8,7 @@ Flujo (context.md, "Registro de socios"):
    solicitante y la marca `contacted`.
 3. La aprueba o la rechaza (`adminUpdatePartnerRequest`). **Aprobar da acceso**:
    - COURIER: el usuario queda como mensajero aprobado (delivery_persons.approved,
-     ver services/courier_access.py), creando su registro si no existe.
+     ver services/access/courier_access.py), creando su registro si no existe.
    - BUSINESS: se aprueban los negocios pendientes que ya tenga y los que
      registre después nacen aprobados (`is_merchant_approved`).
    Rechazar no da acceso; si la solicitud de mensajero estaba aprobada, se lo
@@ -29,8 +29,8 @@ from domain.partner_requests import (
 )
 from repositories import partner_requests_repo, users_repo
 from repositories.orders_repository import delivery_persons_repo
-from services.business_approval import approve_pending_businesses_of_owner
-from services.courier_access import has_courier_access, is_approved_courier
+from services.access.business_approval import approve_pending_businesses_of_owner
+from services.access.courier_access import has_courier_access, is_approved_courier
 from utils.phone import normalize_phone
 
 # Límites de los campos de texto libre (lo que cabe razonablemente en el panel).
@@ -166,7 +166,7 @@ async def get_partner_access(user_id: str, role: Optional[str]) -> PartnerAccess
     """Estado de acceso del usuario y su última solicitud de cada tipo.
 
     `courier_approved` es el mismo criterio que aplican las operaciones de chofer
-    (services/courier_access.py), rol admin/manager incluido.
+    (services/access/courier_access.py), rol admin/manager incluido.
     """
     return PartnerAccess(
         courier_approved=await has_courier_access(user_id, role),

@@ -16,9 +16,9 @@ from repositories import (
 from schema.branches.types import BranchTipo, BranchType, BranchVehicle, CoordinatesType
 from schema.businesses.types import BusinessType
 from schema.products.types import ProductType
-from services.ai_quota_service import ai_quota_service
-from services.ai_rag_service import get_ai_rag_service
-from services.vector_search_service import VectorSearchService
+from services.ai.ai_quota_service import ai_quota_service
+from services.ai.ai_rag_service import get_ai_rag_service
+from services.discovery.vector_search_service import VectorSearchService
 from utils.graphql_auth import require_auth
 from utils.serialization import to_strawberry_dict
 from utils.rate_limit import rate_limit_graphql

@@ -9,8 +9,8 @@ from repositories import (
     branches_repo,
     businesses_repo,
 )
-from services.access_checker import access_checker
-from services.orders_utils import (
+from services.access.access_checker import access_checker
+from services.orders.utils import (
     haversine_distance,
 )
 from services.orders.common import (  # noqa: F401  (se reexportan)

@@ -30,7 +30,7 @@ from schema.payments.types import (
     payment_attempt_to_type,
 )
 from services.payments.enabled_methods import ENABLED_PAYMENT_METHOD_TYPES
-from services.payments_service import payment_service
+from services.payments.service import payment_service
 from utils.graphql_auth import apply_optional_jwt, require_role
 from utils.serialization import to_strawberry_dict
 

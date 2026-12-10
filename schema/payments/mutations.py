@@ -12,9 +12,9 @@ from strawberry.file_uploads import Upload
 from strawberry.types import Info
 
 from repositories import payment_methods_repo, payments_repo
-from services.courier_access import require_courier
+from services.access.courier_access import require_courier
 from services.payments.enabled_methods import ENABLED_PAYMENT_METHOD_TYPES
-from services.payments_service import payment_service
+from services.payments.service import payment_service
 from utils.graphql_auth import apply_optional_jwt, require_role
 from utils.rate_limit import rate_limit_graphql
 from utils.serialization import to_strawberry_dict

@@ -36,7 +36,7 @@ from schema.business_types.types import (
     GradientConfigInput,
     UpdateBusinessTypeConfigInput,
 )
-from services.payments_service import PaymentService
+from services.payments.service import PaymentService
 from services.push_notification_service import (
     FCM_ANDROID_CHANNEL_ID,
     PushNotificationService,
@@ -103,7 +103,7 @@ async def test_payment_proof_push_routes_to_business_app_with_expected_payload()
     tokens = AsyncMock(side_effect=[[_token("owner-ios")], [_token("manager-android", "ANDROID")]])
     send = AsyncMock(return_value=OK)
 
-    with patch("services.orders_service.order_service.mark_payment_sent", AsyncMock()), \
+    with patch("services.orders.service.order_service.mark_payment_sent", AsyncMock()), \
          patch("repositories.businesses_repo.get_by_id", AsyncMock(return_value=SimpleNamespace(ownerId="owner-1"))), \
          patch.object(device_token_repo, "get_by_user_id", tokens), \
          patch("services.push_notification_service.push_service.send_to_all", send):
@@ -135,7 +135,7 @@ async def test_business_payment_confirmation_routes_to_customer_with_order_id():
     service._complete_order_payment = AsyncMock()
     get_tokens = AsyncMock(return_value=[_token("customer-ios"), _token("customer-android", "ANDROID")])
     send = AsyncMock(return_value=OK)
-    with patch("services.access_checker.access_checker.check_branch_access", AsyncMock(return_value=(True, None))), \
+    with patch("services.access.access_checker.access_checker.check_branch_access", AsyncMock(return_value=(True, None))), \
          patch.object(device_token_repo, "get_by_user_id", get_tokens), \
          patch("services.push_notification_service.push_service.send_to_all", send):
         result = await service.confirm_payment_received("attempt-2", "business-user")
@@ -164,7 +164,7 @@ async def test_payment_confirmation_survives_push_sender_exception():
     })
     service._complete_order_payment = AsyncMock()
     send = AsyncMock(side_effect=TimeoutError("push timeout"))
-    with patch("services.access_checker.access_checker.check_branch_access", AsyncMock(return_value=(True, None))), \
+    with patch("services.access.access_checker.access_checker.check_branch_access", AsyncMock(return_value=(True, None))), \
          patch.object(device_token_repo, "get_by_user_id", AsyncMock(return_value=[_token("customer-ios")])), \
          patch("services.push_notification_service.push_service.send_to_all", send):
         result = await service.confirm_payment_received("attempt-3", "business-user")

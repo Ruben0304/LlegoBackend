@@ -117,7 +117,7 @@ class OrderNotificationsMixin:
                     )
 
                     # Calculate distance and ETA
-                    from services.orders_utils import haversine_distance
+                    from services.orders.utils import haversine_distance
 
                     distance_km = haversine_distance(
                         (
@@ -476,10 +476,10 @@ class OrderNotificationsMixin:
         actor: Optional[OrderActor],
         released_by_delivery_person_id: Optional[str] = None,
     ) -> None:
-        """Pushes a AppMensajeros (services/courier_push.py). Nunca lanza ni
+        """Pushes a AppMensajeros (services/couriers/courier_push.py). Nunca lanza ni
         frena la operación: el aviso masivo de "nuevo pedido" va en segundo plano."""
         try:
-            from services.courier_push import notify_status_change
+            from services.couriers.courier_push import notify_status_change
 
             await notify_status_change(
                 before,
@@ -504,7 +504,7 @@ class OrderNotificationsMixin:
             return
         await self._release_courier_tracking(str(updated.id), str(before.deliveryPersonId))
         try:
-            from services.courier_push import notify_courier_unassigned
+            from services.couriers.courier_push import notify_courier_unassigned
 
             await notify_courier_unassigned(updated, str(before.deliveryPersonId), reason)
         except Exception as exc:  # noqa: BLE001

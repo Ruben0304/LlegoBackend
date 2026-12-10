@@ -5,7 +5,7 @@ from io import BytesIO
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 
-from services.payments_service import payment_service
+from services.payments.service import payment_service
 from utils.auth import get_current_user_id_from_header
 from utils.rate_limit import RATE_LIMIT_UPLOADS, limiter
 from utils.s3 import upload_file

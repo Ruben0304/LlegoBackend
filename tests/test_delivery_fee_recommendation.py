@@ -1,4 +1,4 @@
-"""Unit tests for services.orders_utils.compute_fee_recommendation.
+"""Unit tests for services.orders.utils.compute_fee_recommendation.
 
 This tests only the pure statistics function. The MongoDB aggregation that
 feeds it (OrderRepository.get_recent_delivery_fees) filters/sorts/limits
@@ -18,7 +18,7 @@ os.environ.setdefault("AWS_ENDPOINT_URL", "http://localhost")
 os.environ.setdefault("AWS_SECRET_ACCESS_KEY", "test")
 os.environ.setdefault("S3_BUCKET_NAME", "test")
 
-from services.orders_utils import compute_fee_recommendation
+from services.orders.utils import compute_fee_recommendation
 
 
 def test_zero_records_returns_no_recommendation_not_zero():

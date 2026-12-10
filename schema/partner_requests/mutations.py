@@ -6,7 +6,7 @@ import strawberry
 from strawberry.types import Info
 
 from domain.partner_requests import PartnerRequestKind, PartnerRequestStatus
-from services import partner_requests_service
+from services.access import partner_requests_service
 from utils.graphql_auth import require_auth, require_role
 
 from .inputs import SubmitPartnerRequestInput

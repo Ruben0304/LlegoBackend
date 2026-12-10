@@ -7,7 +7,7 @@ import importlib
 import pkgutil
 
 import services.orders as orders_pkg
-import services.orders_service as orders_service
+import services.orders.service as orders_service
 
 
 def patch_orders(monkeypatch, name, value):

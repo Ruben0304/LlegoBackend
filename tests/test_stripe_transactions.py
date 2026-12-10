@@ -185,7 +185,7 @@
 #     from motor.motor_asyncio import AsyncIOMotorClient
 #     from domain.orders import OrderStatus
 #     from services.payments.providers import stripe_provider
-#     from services.orders_service import order_service
+#     from services.orders.service import order_service
 #     import repositories.orders_repository as orders_repository
 #     from tests.test_order_payment_flow import make_order
 #
@@ -298,7 +298,7 @@
 #
 # def test_order_credit_failure_propagates_before_completion_markers(monkeypatch):
 #     from services.payments.providers import stripe_provider
-#     from services.orders_service import order_service
+#     from services.orders.service import order_service
 #     class Session:
 #         async def __aenter__(self): return self
 #         async def __aexit__(self, *args): pass

@@ -120,7 +120,7 @@ async def create_world(options: WorldOptions = WorldOptions()):
             ),
         }
 
-    # Las operaciones de chofer exigen mensajero aprobado (services/courier_access.py):
+    # Las operaciones de chofer exigen mensajero aprobado (services/access/courier_access.py):
     # los mensajeros del mundo nacen aprobados, como si se hubiera aprobado su
     # solicitud del registro de socios. "stranger" no tiene registro, así que sirve
     # para comprobar el COURIER_NOT_APPROVED.
@@ -289,7 +289,7 @@ async def expire_order(order_id: str, expected_status: Optional[str] = None):
     Con `expected_status` solo vence si el pedido sigue en ese estado: en una carrera
     con la tienda, si aceptó antes, el pedido ya está en el estado siguiente (que también
     tiene plazo) y forzarlo cancelaría algo que la prueba no pretende tocar."""
-    from services.orders_service import order_service
+    from services.orders.service import order_service
 
     db = get_database()
     try:

@@ -7,7 +7,7 @@ from typing import List, Optional
 import strawberry
 
 from domain.partner_requests import PartnerRequest
-from services.partner_requests_service import PartnerAccess
+from services.access.partner_requests_service import PartnerAccess
 
 
 @strawberry.enum(description="Qué pide el solicitante")

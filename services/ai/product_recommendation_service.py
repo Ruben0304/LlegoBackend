@@ -11,7 +11,7 @@ import anthropic
 
 from core.config import settings
 from repositories import products_repo
-from services.ai_models import (
+from services.ai.ai_models import (
     ProductRecommendation,
     ProductRecommendationsResponse,
 )

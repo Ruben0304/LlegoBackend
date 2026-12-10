@@ -94,7 +94,7 @@ async def _fetch_product_vectors(product_ids: List[str]) -> Dict[str, List[float
 async def build_user_taste_vector(user_id: str) -> Optional[Tuple[List[float], int]]:
     """Build (taste_vector, source_count) for a user, or None if no history."""
     # Reuse the feed's weighted/decayed intent map (lazy import avoids a cycle).
-    from services.feed_service import feed_service
+    from services.discovery.feed_service import feed_service
 
     profile = await feed_service._build_para_ti_user_profile(user_id)
     intent: Dict[str, float] = profile.get("product_intent") or {}

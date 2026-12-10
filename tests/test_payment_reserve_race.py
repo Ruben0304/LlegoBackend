@@ -27,7 +27,7 @@ from repositories.payments_attempt_repository import (
     ACTIVE_ATTEMPT_UNIQUE_INDEX,
     PaymentAttemptRepository,
 )
-from services.payments_service import PaymentService
+from services.payments.service import PaymentService
 
 USER_ID = str(ObjectId())
 BRANCH_ID = str(ObjectId())
@@ -88,7 +88,7 @@ async def _scenario(monkeypatch, method_id, method_type):
         service._update_order_payment_attempt = noop
         monkeypatch.setattr(settings, "cash_kyc_feature_enabled", False)
 
-        from services.orders_service import order_service
+        from services.orders.service import order_service
 
         monkeypatch.setattr(order_service, "extend_payment_deadline", noop, raising=False)
 

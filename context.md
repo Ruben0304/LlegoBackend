@@ -92,6 +92,24 @@ Reglas:
 - Importa repos desde las instancias ya exportadas en [repositories/__init__.py:60](repositories/__init__.py:60), no instancies clases nuevas.
 - Scripts de un solo uso en `scripts/`.
 
+**Organización de `services/`** (por dominio; los imports son `services.<paquete>.<módulo>`):
+
+| Paquete | Contenido |
+|---|---|
+| `orders/` | `service.py` (ciclo de vida del pedido) + mixins `schedule`, `currency`, `snapshots`, `notifications`, `payments`, `expiry`, `delivery`, `tracking`, `modifications`; `utils.py`, `order_timeout_worker.py` |
+| `payments/` | `service.py`, `cash_kyc.py` (mixin), proveedores, QvaPay, TronDealer, `shortcut_transfer_service.py` |
+| `access/` | permisos y accesos, invitaciones, aprobación de negocios, solicitudes de socios, acceso de mensajeros |
+| `couriers/` | presencia y push de mensajeros |
+| `menus/` | OCR y búsqueda de cartas |
+| `ai/` | asistente RAG, cuotas, detección de productos, recomendaciones, análisis de errores |
+| `discovery/` | feed, ranking, taste vectors, búsqueda vectorial e indexado en Qdrant |
+| `kyc/`, `embeddings/` | KYC de efectivo y embeddings |
+
+`OrderService` y `PaymentService` son una sola clase hacia fuera que hereda de esos mixins; un test que
+sustituya un nombre de módulo debe parchearlo en el módulo donde se usa (`tests/orders_patch.py` lo hace
+para los de pedidos). Con `pytest` a secas no se importa `services`: usa `python -m pytest` o
+`scripts/ci/run_tests.py`.
+
 Los scripts sueltos de la raíz (`create_kyc_indexes.py`, `create_test_invoice.py`, `seed_demo_store.py`) ya viven en `scripts/`; se eliminaron los duplicados `export_schema.py` y `export_schema_direct.py` (queda `scripts/export_schema.py`). Los documentos de remediación están en `docs/remediacion/` y el registro diario en `docs/analisis-de-cambios.md`.
 
 ---
@@ -248,7 +266,7 @@ funciona multi-worker.
 
 **Eventos de sucursal** (`newBranchOrder` → canal `branch:{branchId}`, `branchOrderUpdated`
 → `branch_updates:{branchId}`), para la app de negocios. Los publica
-`OrderService._publish_branch_order_event` ([services/orders_service.py:2704](services/orders_service.py:2704)):
+`OrderService._publish_branch_order_event` ([services/orders/service.py:2704](services/orders/service.py:2704)):
 
 - `newBranchOrder`: al crear el pedido y cuando el cliente lo reenvía (vuelve a
   `pending_acceptance`: la tienda tiene que responder otra vez).
@@ -482,14 +500,14 @@ Las transiciones válidas están en `ALLOWED_TRANSITIONS` ([domain/orders.py:403
 
 ### Timeouts
 
-`services/order_timeout_worker.py`, cada 60 s ([clients/lifespan.py:66](clients/lifespan.py:66)), actúa sobre
+`services/orders/order_timeout_worker.py`, cada 60 s ([clients/lifespan.py:66](clients/lifespan.py:66)), actúa sobre
 los pedidos con `deadlineAt` vencido. Plazos en `OrderService.STATUS_TIMEOUT_MINUTES`
-([services/orders_service.py:80](services/orders_service.py:80)): 15 min en `pending_acceptance`,
+([services/orders/service.py:80](services/orders/service.py:80)): 15 min en `pending_acceptance`,
 `modified_by_store`, `rejected_by_store`, `awaiting_delivery_acceptance` y `pending_payment`;
 30 min en `payment_in_progress`; 20 min en `accepted` (empezar la elaboración).
 Al vencer se cancela, salvo que haya dinero de por medio (pagado o declarado como
 enviado): entonces se escala a soporte (`requiresAttention`) y se borra el deadline
-(`expire_order`, [:2463](services/orders_service.py:2463)).
+(`expire_order`, [:2463](services/orders/service.py:2463)).
 
 ### Pedidos programados (`scheduledFor`)
 
@@ -500,7 +518,7 @@ contra el horario de la sucursal de ese día, incluido su override diario.
   (mensajero, pago, reenvío) **no cambian**.
 - Los plazos que exigen empezar la elaboración (`accepted` y `payment_in_progress`)
   **nunca vencen antes de `scheduledFor - 30 min`**
-  (`SCHEDULED_PREPARATION_LEAD_MINUTES`, [services/orders_utils.py:270](services/orders_utils.py:270)):
+  (`SCHEDULED_PREPARATION_LEAD_MINUTES`, [services/orders/utils.py:270](services/orders/utils.py:270)):
   `deadline = max(ahora + plazo normal, scheduledFor - 30 min)`.
 - Se aplica al calcular el plazo (`_next_deadline_for_status`), en el worker (si el mínimo
   aún no llegó, corre el deadline y devuelve `"deferred"`: cubre pedidos viejos y los
@@ -603,7 +621,7 @@ Regla: no pasar a `preparing` si es no-efectivo y `paymentStatus != completed`. 
 sucursal (es el "Cancelar pedido" de la app: se enruta a `rejectOrderForPayment`).
 
 **Todas exigen mensajero aprobado** (o rol `admin`/`manager`): llaman a
-`require_courier` ([services/courier_access.py:79](services/courier_access.py:79)) justo después de `require_auth`.
+`require_courier` ([services/access/courier_access.py:79](services/access/courier_access.py:79)) justo después de `require_auth`.
 Si no, error cuyo mensaje empieza por `COURIER_NOT_APPROVED:` (con
 `extensions.code = "COURIER_NOT_APPROVED"`). Ya **no** se crea un registro en
 `delivery_persons` al primer uso: nace al aprobar la solicitud de mensajero (§15).
@@ -625,7 +643,7 @@ en Ajustes > Vehículo de AppMensajeros) los dos accept rechazan con
 `updateDeliveryLocation` escribe en Redis (`presence:courier:{id}:online` y `:loc`, TTL
 45 s) y en `DeliveryPerson.currentLocation` en Mongo. **Redis es la fuente fiable** para un
 mapa en vivo; Mongo solo guarda la última posición. La lógica compartida está en
-[services/courier_presence.py](services/courier_presence.py).
+[services/couriers/courier_presence.py](services/couriers/courier_presence.py).
 
 "En línea" = la app abierta en el mapa: `availableOrdersForDelivery` (AppMensajeros la
 sondea cada ~5 s) también renueva la presencia con la posición del sondeo y el pedido en
@@ -647,7 +665,7 @@ tokens con `bundleId` que empieza por `com.llego.appmensajeros` sin distinguir m
 (iOS `com.llego.AppMensajeros`, que es también el topic de APNs; Android
 `com.llego.appmensajeros`). AppMensajeros registra el token con `registerDeviceToken` al
 iniciar sesión y lo da de baja con `unregisterDeviceToken` al cerrarla. Lógica en
-[services/courier_push.py](services/courier_push.py); nada de esto rompe la operación que lo dispara.
+[services/couriers/courier_push.py](services/couriers/courier_push.py); nada de esto rompe la operación que lo dispara.
 
 - **Al chofer asignado** (`type: courier_order_update`), salvo lo que hace él mismo
   (actor `delivery`): asignación por admin (`assignDeliveryPerson`), cancelación, pago
@@ -714,7 +732,7 @@ Un depósito USDT adicional sobre una wallet `underpaid` no se suma solo: vuelve
 el pedido con el detalle.
 
 Las sucursales demo (`branch.isDemoStore`) se auto-completan sin pasar por nada de esto
-([services/payments_service.py:330](services/payments_service.py:330)).
+([services/payments/service.py:330](services/payments/service.py:330)).
 
 ### Transferencia confirmada por Atajos (SMS)
 
@@ -752,7 +770,7 @@ leerlos del `Branch`. No existe un `acceptsUsdt`: USDT va colgado de `acceptsZel
 ### Efectivo vs no efectivo
 
 Dos clasificadores independientes que pueden divergir:
-- `OrderService.CASH_PAYMENT_METHODS` / `NON_CASH_PAYMENT_METHODS` ([services/orders_service.py:108](services/orders_service.py:108)):
+- `OrderService.CASH_PAYMENT_METHODS` / `NON_CASH_PAYMENT_METHODS` ([services/orders/service.py:108](services/orders/service.py:108)):
   sets estáticos, normaliza el token, cae a buscar el doc en `payment_methods`, y ante la
   duda asume **no efectivo** (conservador).
 - `PaymentService` confía directamente en `PaymentMethod.method == "cash"` de la BD.
@@ -840,15 +858,15 @@ de una versión anterior se serviría a quien lo pida.
 ## 9. IA y búsqueda
 
 - **Embeddings e indexado**: `services/embeddings/gemini_service.py`, `qdrant_indexing_service.py`.
-- **Asistente**: `services/ai_rag_service.py` con **Anthropic** (`anthropic_model` en config), tool use
+- **Asistente**: `services/ai/ai_rag_service.py` con **Anthropic** (`anthropic_model` en config), tool use
   (`search_products`, `search_branches`) y salida estructurada. Expuesto por `aiChat` y por la
   subscription `aiChatStream`. **No crea pedidos**: el prompt dice "Avoid create_draft_order" y el
-  código que lo hacía está comentado. Los modelos de salida viven en `services/ai_models.py`
+  código que lo hacía está comentado. Los modelos de salida viven en `services/ai/ai_models.py`
   (también los usa `product_recommendation_service.py`). El antiguo `ai_assistant_service.py`
   (dos fases, Gemini) estaba sin llamadores y se eliminó.
 - **Gemini** solo se usa para embeddings (`services/embeddings/gemini_service.py`), detección de
   productos por foto y KYC de efectivo (`services/kyc/gemini_kyc_adapter.py`).
-- **Cuotas**: `services/ai_quota_service.py`, límites `ai_free_lifetime_limit` /
+- **Cuotas**: `services/ai/ai_quota_service.py`, límites `ai_free_lifetime_limit` /
   `ai_pro_monthly_limit`, con tracking anónimo por cabecera `x-device-id`.
 - **Feed y ranking**: `feed_service.py`, `scoring_service.py`, `reranking_service.py`,
   `recommendation_diversity.py`, `taste_vector_service.py`, `price_positioning_service.py`.
@@ -860,15 +878,15 @@ normalizadas (0-1) + índices (tokens/trigramas) en `branch_menus` → búsqueda
 devuelve cartas que lo contienen + polígonos (4 puntos) para subraye en app.
 
 **Servicios y repos:**
-- `services/menu_ocr_utils.py`: `query_terms(query)` → `{"tokens","trigrams"}`, `search_lines(lines, query, max_matches)` → `[{"lineIndex","start","end","text","polygon"}]`, métricas de calidad (`ocr_metrics`, `assess_quality`).
+- `services/menus/menu_ocr_utils.py`: `query_terms(query)` → `{"tokens","trigrams"}`, `search_lines(lines, query, max_matches)` → `[{"lineIndex","start","end","text","polygon"}]`, métricas de calidad (`ocr_metrics`, `assess_quality`).
 - `repositories/branch_menu_repository.py`: `get_by_branch`, `upsert_image(branch_id, image)`, `set_active`, `delete_by_branch`, `find_candidates(trigrams, tokens, branch_ids)`.
-- `services/menu_search_service.py`: `search_menus(query, branch_ids, limit)` → `[{"menu": BranchMenu, "matches": [...], "matchCount": int}]`, `rank_results(items)` puro.
+- `services/menus/menu_search_service.py`: `search_menus(query, branch_ids, limit)` → `[{"menu": BranchMenu, "matches": [...], "matchCount": int}]`, `rank_results(items)` puro.
 - `schema/branch_menus/`: queries (`branchMenu`, `searchMenus`) y mutations (`setBranchMenu`, `deleteBranchMenu`, `toggleBranchMenu`).
-- `services/menu_ocr_service.py`: `analyze_image(bytes)` hace TODO el trabajo pesado (decodificar, métricas
+- `services/menus/menu_ocr_service.py`: `analyze_image(bytes)` hace TODO el trabajo pesado (decodificar, métricas
   de OpenCV, RapidOCR, índice) y se ejecuta en un único hilo (`asyncio.to_thread`) para no bloquear el
   event loop; un OCR a la vez (semáforo), timeout de 90 s, imagen a ≤1920 px, ≤400 líneas.
   `process_menu` lo orquesta y guarda `done`/`failed`.
-- `services/menu_ocr_worker.py`: `process_pending_menus` (lote de 5; re-encola `processing` atascados >10 min).
+- `services/menus/menu_ocr_worker.py`: `process_pending_menus` (lote de 5; re-encola `processing` atascados >10 min).
 
 **Índices en MongoDB:**
 - Único por `branchId` (una carta por sucursal).
@@ -1047,7 +1065,7 @@ arreglaron en la rama `fix/f1-backend-seguridad` (con tests); el resto siguen ab
 12. **`confirmCashReceived` no puede confirmar nunca.** El resolver pasa el `user_id` como
     `delivery_person_id` y `confirm_cash_received` lo compara con `order.deliveryPersonId`,
     que es el `_id` del registro de `delivery_persons`
-    ([services/payments_service.py:1421](services/payments_service.py:1421)): nunca coinciden y responde "No autorizado".
+    ([services/payments/service.py:1421](services/payments/service.py:1421)): nunca coinciden y responde "No autorizado".
     Ninguna app lo usa (el efectivo se cierra con `confirmDelivery`). Abierto.
 
 13. ✅ **Resuelto — `deliveryPerson` fallaba si el mensajero no tenía vehículo.**
@@ -1087,7 +1105,7 @@ pytest tests/test_combo_pricing.py -v
 `setup.cfg`) en ningún sitio. Los tests dependen del entorno.
 
 Estilo dominante: `AsyncMock` + `SimpleNamespace` para mockear repos y servicios; las
-funciones puras (`services/orders_utils.py::compute_fee_recommendation`,
+funciones puras (`services/orders/utils.py::compute_fee_recommendation`,
 `services/user_metrics.py`) se extraen a propósito para poder testearlas sin Mongo. Ese
 es el patrón a seguir para lógica nueva.
 
@@ -1128,8 +1146,8 @@ la gestiona desde el Panel Admin (sección "Solicitudes"): llama al solicitante,
 como contactada y la aprueba o la rechaza. **Aprobar da acceso.**
 
 Código: [domain/partner_requests.py](domain/partner_requests.py), [repositories/partner_request_repository.py](repositories/partner_request_repository.py),
-[services/partner_requests_service.py](services/partner_requests_service.py), [schema/partner_requests/](schema/partner_requests/),
-[services/courier_access.py](services/courier_access.py), [services/business_approval.py](services/business_approval.py).
+[services/access/partner_requests_service.py](services/access/partner_requests_service.py), [schema/partner_requests/](schema/partner_requests/),
+[services/access/courier_access.py](services/access/courier_access.py), [services/access/business_approval.py](services/access/business_approval.py).
 
 ### Solicitudes
 
@@ -1191,7 +1209,7 @@ constante). Si llega un JWT, manda el JWT.
 
 ### Acceso de mensajeros
 
-Regla de `require_courier` ([services/courier_access.py:79](services/courier_access.py:79)), que llaman todas las
+Regla de `require_courier` ([services/access/courier_access.py:79](services/access/courier_access.py:79)), que llaman todas las
 operaciones de chofer (§7):
 
 - Registro con `approved = True` → acceso.

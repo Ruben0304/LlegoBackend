@@ -7,15 +7,15 @@ from graphql import GraphQLError
 from strawberry.extensions import MaskErrors, SchemaExtension
 
 from core.sandbox import is_sandbox
-from services.courier_access import COURIER_NOT_APPROVED
-from services.error_analysis_service import error_analysis_service, sanitize_sensitive_data
+from services.access.courier_access import COURIER_NOT_APPROVED
+from services.ai.error_analysis_service import error_analysis_service, sanitize_sensitive_data
 from domain.error_logs import ErrorSource
 from utils.client_ip import get_client_ip
 
 # Errores esperados del flujo normal, no fallos del backend: no se registran en
 # error_logs ni se mandan a analizar (cada análisis acaba en un push a los
 # admins). COURIER_NOT_APPROVED lo recibe en cada sondeo la app de mensajeros de
-# un usuario sin aprobar (services/courier_access.py).
+# un usuario sin aprobar (services/access/courier_access.py).
 EXPECTED_ERROR_PREFIXES = (COURIER_NOT_APPROVED,)
 
 

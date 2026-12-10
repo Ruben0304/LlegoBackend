@@ -20,10 +20,10 @@ from repositories.orders_repository import (
     orders_repo,
 )
 from repositories.vehicle_repository import vehicles_repo
-from services.access_checker import access_checker
-from services.courier_access import require_courier
-from services.delivered_orders_query_service import delivered_orders_query_service
-from services.orders_service import order_service
+from services.access.access_checker import access_checker
+from services.access.courier_access import require_courier
+from services.orders.delivered_orders_query_service import delivered_orders_query_service
+from services.orders.service import order_service
 from utils.graphql_auth import apply_optional_jwt, require_auth, require_role
 
 from .inputs import DeliveredOrdersFilterInput
@@ -51,7 +51,7 @@ from .types import (
     estimate_delivery_fee,
     order_to_type,
 )
-from services.courier_presence import get_courier_presence_snapshot
+from services.couriers.courier_presence import get_courier_presence_snapshot
 
 
 @strawberry.type
@@ -102,7 +102,7 @@ async def _require_courier(info: Info, user_id: str) -> DeliveryPerson:
     Antes era `_get_or_create_delivery_person` y le creaba el registro a
     cualquier usuario autenticado en su primera operación de chofer. Ahora hace
     falta ser mensajero aprobado (o admin/manager); si no, error
-    COURIER_NOT_APPROVED. Ver services/courier_access.py.
+    COURIER_NOT_APPROVED. Ver services/access/courier_access.py.
     """
     return await require_courier(info, user_id)
 
@@ -458,7 +458,7 @@ class OrderQuery:
 
         # AppMensajeros sondea esta query cada ~5 s con el mapa abierto: eso es
         # "estar en línea". Renueva la presencia en Redis (TTL 45 s) para que le
-        # llegue la push de "nuevo pedido disponible" (services/courier_push.py)
+        # llegue la push de "nuevo pedido disponible" (services/couriers/courier_push.py)
         # y salga en el mapa de Panel Admin. Conserva el pedido en curso para no
         # pisar el orderId que escribe updateDeliveryLocation. Sin posición real
         # solo cuenta como en línea: no se escribe ninguna ubicación.

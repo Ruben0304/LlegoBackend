@@ -58,7 +58,7 @@ async def lifespan(app):
         logger.error(f"Warning: Could not load roles: {e}")
 
     try:
-        from services.access_expiration_worker import expire_old_accesses
+        from services.access.access_expiration_worker import expire_old_accesses
 
         async def run_access_expiration_worker():
             """Background task that runs every 15 minutes to expire old access."""
@@ -80,7 +80,7 @@ async def lifespan(app):
         print(f"Warning: Could not start access expiration worker: {e}")
 
     try:
-        from services.order_timeout_worker import expire_order_deadlines
+        from services.orders.order_timeout_worker import expire_order_deadlines
 
         async def run_order_timeout_worker():
             """Background task that checks order SLA deadlines every 60 seconds."""
@@ -130,8 +130,8 @@ async def lifespan(app):
         print(f"Warning: Could not start account deletion worker: {e}")
 
     try:
-        from services.taste_vector_service import recompute_all_taste_vectors
-        from services.price_positioning_service import compute_price_positioning
+        from services.discovery.taste_vector_service import recompute_all_taste_vectors
+        from services.discovery.price_positioning_service import compute_price_positioning
 
         async def run_recommendation_nightly_worker():
             """Nightly recommender pass: user taste vectors + store price tiers.
@@ -156,7 +156,7 @@ async def lifespan(app):
                     logger.error(f"Error in price positioning worker: {e}", exc_info=True)
 
                 try:
-                    from services.product_complements_indexing_service import (
+                    from services.ai.product_complements_indexing_service import (
                         product_complements_indexing_service,
                     )
 
@@ -178,7 +178,7 @@ async def lifespan(app):
         print(f"Warning: Could not start nightly recommendation worker: {e}")
 
     try:
-        from services.menu_ocr_worker import process_pending_menus
+        from services.menus.menu_ocr_worker import process_pending_menus
 
         async def run_menu_ocr_worker():
             """Background worker for menu OCR processing.

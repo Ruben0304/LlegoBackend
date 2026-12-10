@@ -27,7 +27,7 @@ from repositories.device_token_repository import (
     BUSINESS_IOS_BUNDLE_ID,
     device_token_repo,
 )
-from services.orders_service import OrderService
+from services.orders.service import OrderService
 from services.push_notification_service import notify_critical_error, push_service
 
 OK = {"success": 1, "failed": 0, "failed_tokens": []}
@@ -89,9 +89,9 @@ async def test_new_order_goes_to_business_tokens_with_business_bundle():
 async def test_business_status_update_goes_to_business_tokens_with_business_bundle():
     get_tokens = AsyncMock(return_value=[_tok("biz-ios")])
     send = AsyncMock(return_value=OK)
-    with patch("services.orders_service.branches_repo.get_by_id",
+    with patch("services.orders.service.branches_repo.get_by_id",
                AsyncMock(return_value=SimpleNamespace(managerIds=[]))), \
-         patch("services.orders_service.businesses_repo.get_by_id",
+         patch("services.orders.service.businesses_repo.get_by_id",
                AsyncMock(return_value=SimpleNamespace(ownerId="owner-1"))), \
          patch.object(device_token_repo, "get_by_user_id", get_tokens), \
          patch.object(push_service, "send_to_all", send):

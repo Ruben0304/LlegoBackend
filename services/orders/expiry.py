@@ -9,7 +9,7 @@ from domain.orders import (
     OrderStatus,
     OrderTimeline,
 )
-from services.orders_utils import (
+from services.orders.utils import (
     effective_order_deadline,
     scheduled_preparation_floor,
 )

@@ -168,7 +168,7 @@ class TestSearchMenusScope:
         with patch("schema.branch_menus.queries.apply_optional_jwt", lambda j, i: None), patch(
             "schema.branch_menus.queries.rate_limit_graphql", MagicMock()
         ), patch(
-            "services.feed_service.feed_service.get_branch_ids_by_tipo",
+            "services.discovery.feed_service.feed_service.get_branch_ids_by_tipo",
             AsyncMock(side_effect=RuntimeError("db down")),
         ), patch("schema.branch_menus.queries.search_menus", service):
             result = _run(SEARCH, {"q": "pizza", "t": "restaurante"})
@@ -249,7 +249,7 @@ class TestMenuUploadEndpoint:
     def test_upload_checks_access_and_scopes_key(self, menu_upload_client):
         image = TestMenuUploadHelper._png((100, 100))
         key = f"branch_menus/{BRANCH_ID}/image.jpg"
-        with patch("services.access_checker.access_checker.check_branch_access", AsyncMock(return_value=(True, None))) as access, patch(
+        with patch("services.access.access_checker.access_checker.check_branch_access", AsyncMock(return_value=(True, None))) as access, patch(
             "api.endpoints.uploads.upload_file", AsyncMock(return_value=key)
         ) as upload, patch("api.endpoints.uploads.generate_presigned_url", return_value="https://example.test/image.jpg"):
             response = menu_upload_client.post("/upload/branch-menu/image", data={"branch_id": BRANCH_ID}, files={"image": ("menu.png", image, "image/png")})
@@ -261,7 +261,7 @@ class TestMenuUploadEndpoint:
 
     @pytest.mark.parametrize("branch_id, status", [("invalid", 400), (BRANCH_ID, 403)])
     def test_rejects_invalid_or_unauthorized_branch_before_upload(self, menu_upload_client, branch_id, status):
-        with patch("services.access_checker.access_checker.check_branch_access", AsyncMock(return_value=(False, "No autorizado"))), patch(
+        with patch("services.access.access_checker.access_checker.check_branch_access", AsyncMock(return_value=(False, "No autorizado"))), patch(
             "api.endpoints.uploads.upload_file", AsyncMock()
         ) as upload:
             response = menu_upload_client.post("/upload/branch-menu/image", data={"branch_id": branch_id}, files={"image": ("menu.png", b"fake", "image/png")})
@@ -269,7 +269,7 @@ class TestMenuUploadEndpoint:
         upload.assert_not_awaited()
 
     def test_rejects_spoofed_image_before_s3(self, menu_upload_client):
-        with patch("services.access_checker.access_checker.check_branch_access", AsyncMock(return_value=(True, None))), patch(
+        with patch("services.access.access_checker.access_checker.check_branch_access", AsyncMock(return_value=(True, None))), patch(
             "api.endpoints.uploads.upload_file", AsyncMock()
         ) as upload:
             response = menu_upload_client.post("/upload/branch-menu/image", data={"branch_id": BRANCH_ID}, files={"image": ("menu.png", b"fake", "image/png")})

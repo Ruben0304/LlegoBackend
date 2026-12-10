@@ -4,7 +4,7 @@ import math
 import pytest
 import numpy as np
 
-from services.menu_ocr_utils import (
+from services.menus.menu_ocr_utils import (
     normalize_text,
     tokenize,
     trigrams_of,

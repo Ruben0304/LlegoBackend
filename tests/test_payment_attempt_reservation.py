@@ -22,14 +22,14 @@ import pytest
 from bson import ObjectId
 from pymongo.errors import DuplicateKeyError
 
-import services.payments_service as payments_module
+import services.payments.service as payments_module
 from domain.payments import PaymentAttempt, PaymentAttemptStatus
 from repositories.payments_attempt_repository import (
     ACTIVE_ATTEMPT_STATUSES,
     REUSABLE_ATTEMPT_STATUSES,
     PaymentAttemptRepository,
 )
-from services.payments_service import PaymentService
+from services.payments.service import PaymentService
 
 ORDER_ID = str(ObjectId())
 USER_ID = str(ObjectId())
@@ -197,7 +197,7 @@ def env(monkeypatch):
         {"cash", "transfer", "stripe"},
     )
 
-    from services.orders_service import order_service
+    from services.orders.service import order_service
 
     monkeypatch.setattr(order_service, "extend_payment_deadline", noop, raising=False)
 

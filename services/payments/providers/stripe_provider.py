@@ -3,7 +3,7 @@
 #
 # """Stripe as a Grupo A digital payment provider.
 #
-# Lógica movida tal cual desde services/payments_service.py
+# Lógica movida tal cual desde services/payments/service.py
 # (_create_stripe_payment_intent, handle_stripe_webhook,
 # _process_stripe_payment_completion, _process_stripe_refund) — mismo
 # comportamiento, solo reubicada detrás del contrato DigitalPaymentProvider.
@@ -88,7 +88,7 @@
 #         event_type = event["event_type"]
 #         event_id = event["event_id"]
 #         db = get_database()
-#         from services.orders_service import order_service
+#         from services.orders.service import order_service
 #         from domain.orders import OrderActor, OrderStatus
 #
 #         async def process(session):

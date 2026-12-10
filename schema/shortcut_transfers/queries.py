@@ -9,7 +9,7 @@ from schema.shortcut_transfers.types import (
     ShortcutTransferType,
     shortcut_transfer_to_type,
 )
-from services.shortcut_transfer_service import shortcut_transfer_service
+from services.payments.shortcut_transfer_service import shortcut_transfer_service
 from utils.graphql_auth import require_auth
 
 

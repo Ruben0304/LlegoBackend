@@ -227,7 +227,7 @@ class OrderRepository:
         """Get orders ready for pickup near a location using H3 index."""
         import h3
 
-        from services.orders_utils import H3_RESOLUTION, coords_to_h3
+        from services.orders.utils import H3_RESOLUTION, coords_to_h3
 
         center_h3 = coords_to_h3(latitude, longitude, H3_RESOLUTION)
         # Cap radius to prevent excessive H3 cell generation
@@ -266,7 +266,7 @@ class OrderRepository:
         """Get orders awaiting courier acceptance near a location using H3 index."""
         import h3
 
-        from services.orders_utils import H3_RESOLUTION, coords_to_h3
+        from services.orders.utils import H3_RESOLUTION, coords_to_h3
 
         center_h3 = coords_to_h3(latitude, longitude, H3_RESOLUTION)
         capped_radius = min(radius_km, 100.0)
@@ -1103,7 +1103,7 @@ class OrderRepository:
         Single aggregation call — never loads full order history into memory,
         just the last `recency_limit` delivered orders' fees. The actual
         statistics (median, confidence) are computed by
-        services.orders_utils.compute_fee_recommendation from the returned
+        services.orders.utils.compute_fee_recommendation from the returned
         "fees" list — this method only filters, sorts by recency, and limits.
         """
         collection = self._get_collection()

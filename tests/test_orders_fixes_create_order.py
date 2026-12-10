@@ -5,8 +5,8 @@ from types import SimpleNamespace
 import pytest
 from orders_patch import patch_orders
 
-import services.orders_service as mod
-from services.orders_service import OrderValidationError
+import services.orders.service as mod
+from services.orders.service import OrderValidationError
 
 pytestmark = pytest.mark.asyncio
 

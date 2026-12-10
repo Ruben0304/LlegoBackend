@@ -20,8 +20,8 @@ import pytest
 from bson import ObjectId
 from orders_patch import patch_orders
 
-import services.orders_service as orders_module
-import services.payments_service as payments_module
+import services.orders.service as orders_module
+import services.payments.service as payments_module
 from domain.orders import (
     DeliveryAddress,
     GeoPoint,
@@ -30,9 +30,9 @@ from domain.orders import (
     PaymentStatus,
 )
 from domain.payments import PaymentAttempt, PaymentAttemptStatus
-from services.orders_service import OrderService
-from services.orders_utils import SCHEDULED_PREPARATION_LEAD_MINUTES
-from services.payments_service import PaymentService
+from services.orders.service import OrderService
+from services.orders.utils import SCHEDULED_PREPARATION_LEAD_MINUTES
+from services.payments.service import PaymentService
 
 CUSTOMER_ID = str(ObjectId())
 BUSINESS_USER_ID = str(ObjectId())

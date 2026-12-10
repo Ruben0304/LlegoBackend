@@ -7,8 +7,8 @@ from bson import ObjectId
 
 from domain.models import BranchInvitation
 from repositories import branch_invitations_repo, business_access_repo, businesses_repo
-from services.invitation_validator import invitation_validator, InvitationValidationError
-from services.access_manager import access_manager
+from services.access.invitation_validator import invitation_validator, InvitationValidationError
+from services.access.access_manager import access_manager
 from utils.invitation_codes import generate_unique_code
 from utils.graphql_auth import apply_optional_jwt, require_auth
 from .inputs import GenerateInvitationInput, AcceptInvitationInput

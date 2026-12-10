@@ -36,7 +36,7 @@ from services.branch_hours import (
     override_day_ranges,
     temporary_status_applies_on,
 )
-from services.orders_service import OrderService
+from services.orders.service import OrderService
 
 HAVANA = ZoneInfo("America/Havana")
 TODAY = date(2026, 10, 1)  # jueves

@@ -24,7 +24,7 @@ def _mongo_id_to_uuid(mongo_id: str) -> str:
 from clients import delete_by_mongo_id, get_database, get_qdrant_client
 from domain.models import Business
 from services.embeddings.gemini_service import GeminiEmbeddingService
-from services.qdrant_payloads import (
+from services.discovery.qdrant_payloads import (
     BUSINESS_PAYLOAD_FIELDS,
     BUSINESS_TEXT_FIELDS,
     business_embedding_text,

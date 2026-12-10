@@ -25,12 +25,12 @@ os.environ.setdefault("S3_BUCKET_NAME", "test")
 import pytest
 from bson import ObjectId
 
-import services.payments_service as payments_module
+import services.payments.service as payments_module
 from domain.payments import PaymentAttempt, PaymentAttemptStatus
 from domain.shortcut_transfer import ShortcutTransfer
 from repositories.shortcut_transfer_repository import build_pending_transfers_query
-from services.payments_service import PaymentService
-from services.shortcut_transfer_service import transfers_covering_amount
+from services.payments.service import PaymentService
+from services.payments.shortcut_transfer_service import transfers_covering_amount
 from utils.phone import cuban_national_number, cuban_phone_regex, cuban_phone_variants
 
 CUSTOMER_ID = str(ObjectId())

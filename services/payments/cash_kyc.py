@@ -11,7 +11,7 @@ from repositories import (
     branches_repo,
     businesses_repo,
 )
-from services.access_checker import access_checker
+from services.access.access_checker import access_checker
 from utils.s3 import clave_en_carpeta
 
 logger = logging.getLogger(__name__)

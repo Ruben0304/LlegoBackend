@@ -6,7 +6,7 @@ import strawberry
 from strawberry.types import Info
 
 from repositories import showcases_repo
-from services.access_checker import access_checker
+from services.access.access_checker import access_checker
 from utils.graphql_auth import apply_optional_jwt
 from utils.s3 import clave_en_carpeta, delete_file
 

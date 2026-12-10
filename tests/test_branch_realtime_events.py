@@ -28,7 +28,7 @@ os.environ.setdefault("AWS_SECRET_ACCESS_KEY", "test")
 os.environ.setdefault("S3_BUCKET_NAME", "test")
 
 import schema.orders.subscriptions as subscriptions
-import services.orders_service as orders_module
+import services.orders.service as orders_module
 from domain.orders import (
     DeliveryAddress,
     GeoPoint,
@@ -36,7 +36,7 @@ from domain.orders import (
     OrderStatus,
     PaymentStatus,
 )
-from services.orders_service import OrderService
+from services.orders.service import OrderService
 
 BRANCH_ID = str(ObjectId())
 USER_ID = str(ObjectId())

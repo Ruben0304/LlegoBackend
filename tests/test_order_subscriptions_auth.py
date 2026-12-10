@@ -35,8 +35,8 @@ import pytest
 
 import schema.orders.subscriptions as subs
 from core.config import settings
-from services.access_checker import access_checker
-from services.orders_service import order_service
+from services.access.access_checker import access_checker
+from services.orders.service import order_service
 from utils.auth import create_access_token
 
 ORDER_ID = "507f1f77bcf86cd799439011"

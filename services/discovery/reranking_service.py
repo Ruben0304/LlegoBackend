@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from repositories import searches_repo
 from repositories.favorites_cart_repository import FavoritesCartRepository
-from services.scoring_service import scoring_service
+from services.discovery.scoring_service import scoring_service
 
 
 favorites_cart_repo = FavoritesCartRepository()

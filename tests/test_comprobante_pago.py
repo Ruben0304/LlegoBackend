@@ -9,7 +9,7 @@ from bson import ObjectId
 
 from domain.payments import PaymentAttempt, PaymentAttemptStatus
 from schema.payments import types as payment_types
-from services.payments_service import PaymentService
+from services.payments.service import PaymentService
 
 CLIENTE = str(ObjectId())
 

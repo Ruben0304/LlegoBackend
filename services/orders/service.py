@@ -35,8 +35,8 @@ from repositories.orders_repository import (
     OrderLocationRepository,
     OrderRepository,
 )
-from services.access_checker import access_checker
-from services.orders_utils import (
+from services.access.access_checker import access_checker
+from services.orders.utils import (
     calculate_delivery_fee_h3,
     coords_to_h3,
     generate_order_number,
@@ -96,7 +96,7 @@ class OrderService(
         OrderStatus.ACCEPTED: 20,
         # Pedidos programados: los plazos de ACCEPTED y PAYMENT_IN_PROGRESS
         # nunca vencen antes de scheduledFor - SCHEDULED_PREPARATION_LEAD_MINUTES
-        # (services/orders_utils.py). El resto se cuenta igual que en uno inmediato.
+        # (services/orders/utils.py). El resto se cuenta igual que en uno inmediato.
     }
     PRE_PREPARATION_TIMEOUT_STATUSES = set(STATUS_TIMEOUT_MINUTES.keys())
     # Tiempo que se le da al cliente para completar la transferencia desde que

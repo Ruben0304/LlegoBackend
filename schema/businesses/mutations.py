@@ -23,8 +23,8 @@ from schema.branches.transfer_accounts import (
     build_legacy_qr_payments,
     normalize_transfer_accounts,
 )
-from services import business_approval
-from services.partner_requests_service import is_merchant_approved
+from services.access import business_approval
+from services.access.partner_requests_service import is_merchant_approved
 from utils.graphql_auth import apply_optional_jwt, require_role
 from utils.s3 import clave_en_carpeta, delete_file
 
@@ -41,7 +41,7 @@ async def _initial_approval(user_id: str) -> Dict[str, Any]:
     """Estado de aprobación con el que nace un negocio registrado por `user_id`.
 
     Si el usuario tiene aprobada su solicitud BUSINESS del registro de socios
-    (services/partner_requests_service.py), el negocio nace aprobado y activo.
+    (services/access/partner_requests_service.py), el negocio nace aprobado y activo.
     Si no, queda pendiente hasta que un admin lo apruebe, como siempre.
     """
     if await is_merchant_approved(user_id):

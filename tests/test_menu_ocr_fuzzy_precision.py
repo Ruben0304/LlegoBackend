@@ -6,7 +6,7 @@ fragments of unrelated words. These cases come from real menu photos.
 
 import pytest
 
-from services.menu_ocr_utils import find_spans
+from services.menus.menu_ocr_utils import find_spans
 
 
 @pytest.mark.parametrize(

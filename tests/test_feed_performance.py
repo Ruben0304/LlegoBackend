@@ -22,7 +22,7 @@ import pytest
 os.environ.setdefault("MONGODB_URL", "mongodb://localhost:27017")
 os.environ.setdefault("GEMINI_API_KEY", "test-key")
 
-from services.feed_service import ScoredFeedProduct, feed_service
+from services.discovery.feed_service import ScoredFeedProduct, feed_service
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -88,14 +88,14 @@ def patch_empty_repos(monkeypatch):
     async def no_click_prefs(_user_id):
         return {}
 
-    monkeypatch.setattr("services.feed_service.searches_repo.get_user_searches", no_searches)
-    monkeypatch.setattr("services.feed_service.searches_repo.get_recent_activity", no_recent_search)
-    monkeypatch.setattr("services.feed_service.searches_repo.get_user_click_preferences", no_click_prefs)
-    monkeypatch.setattr("services.feed_service.favorites_cart_repo.get_by_user", no_by_user)
-    monkeypatch.setattr("services.feed_service.favorites_cart_repo.get_recent_activity", no_recent_fav)
-    monkeypatch.setattr("services.feed_service.branch_likes_repo.get_by_user", no_branch_likes)
-    monkeypatch.setattr("services.feed_service.products_repo.get_by_ids", no_by_ids)
-    monkeypatch.setattr("services.feed_service.orders_repo.get_by_customer", no_orders)
+    monkeypatch.setattr("services.discovery.feed_service.searches_repo.get_user_searches", no_searches)
+    monkeypatch.setattr("services.discovery.feed_service.searches_repo.get_recent_activity", no_recent_search)
+    monkeypatch.setattr("services.discovery.feed_service.searches_repo.get_user_click_preferences", no_click_prefs)
+    monkeypatch.setattr("services.discovery.feed_service.favorites_cart_repo.get_by_user", no_by_user)
+    monkeypatch.setattr("services.discovery.feed_service.favorites_cart_repo.get_recent_activity", no_recent_fav)
+    monkeypatch.setattr("services.discovery.feed_service.branch_likes_repo.get_by_user", no_branch_likes)
+    monkeypatch.setattr("services.discovery.feed_service.products_repo.get_by_ids", no_by_ids)
+    monkeypatch.setattr("services.discovery.feed_service.orders_repo.get_by_customer", no_orders)
 
 
 def patch_proximity(monkeypatch, products: list):
@@ -109,7 +109,7 @@ def patch_proximity(monkeypatch, products: list):
         ]
 
     monkeypatch.setattr(
-        "services.feed_service.scoring_service.score_products_by_branch",
+        "services.discovery.feed_service.scoring_service.score_products_by_branch",
         mock_score,
     )
 
@@ -165,7 +165,7 @@ async def test_populares_cerca_performance(monkeypatch, n_products, threshold_ms
         return {p.id: 0.6 for p in products[: n_products // 2]}
 
     monkeypatch.setattr(
-        "services.feed_service.favorites_cart_repo.get_popularity_scores",
+        "services.discovery.feed_service.favorites_cart_repo.get_popularity_scores",
         mock_popularity,
     )
 
@@ -235,7 +235,7 @@ async def test_mas_favoriteados_performance(monkeypatch, n_products, threshold_m
         return {p.id: 0.7 for p in products[: n_products // 3]}
 
     monkeypatch.setattr(
-        "services.feed_service.favorites_cart_repo.get_popularity_scores",
+        "services.discovery.feed_service.favorites_cart_repo.get_popularity_scores",
         mock_popularity,
     )
 
@@ -274,7 +274,7 @@ async def test_cerca_ti_performance(monkeypatch, n_products, threshold_ms):
         return {}
 
     monkeypatch.setattr(
-        "services.feed_service.favorites_cart_repo.get_popularity_scores",
+        "services.discovery.feed_service.favorites_cart_repo.get_popularity_scores",
         mock_popularity,
     )
 
@@ -319,10 +319,10 @@ async def test_basado_busquedas_performance(monkeypatch, n_products, threshold_m
         return [p for p in products if p.id in ids_set]
 
     monkeypatch.setattr(
-        "services.feed_service.searches_repo.get_user_click_preferences",
+        "services.discovery.feed_service.searches_repo.get_user_click_preferences",
         mock_click_prefs,
     )
-    monkeypatch.setattr("services.feed_service.products_repo.get_by_ids", mock_by_ids)
+    monkeypatch.setattr("services.discovery.feed_service.products_repo.get_by_ids", mock_by_ids)
 
     start = time.perf_counter()
     results = await feed_service.get_basado_busquedas_section(
@@ -406,8 +406,8 @@ async def test_pide_de_nuevo_performance(monkeypatch, n_products, threshold_ms):
         ids_set = set(ids)
         return [p for p in products if p.id in ids_set]
 
-    monkeypatch.setattr("services.feed_service.orders_repo.get_by_customer", mock_get_orders)
-    monkeypatch.setattr("services.feed_service.products_repo.get_by_ids", mock_by_ids)
+    monkeypatch.setattr("services.discovery.feed_service.orders_repo.get_by_customer", mock_get_orders)
+    monkeypatch.setattr("services.discovery.feed_service.products_repo.get_by_ids", mock_by_ids)
 
     start = time.perf_counter()
     results = await feed_service.get_pide_de_nuevo_section(
@@ -485,15 +485,15 @@ async def test_nuevos_lugares_favoritos_performance(monkeypatch, n_products, thr
         return {p.id: 0.5 for p in products[: n_products // 4]}
 
     monkeypatch.setattr(
-        "services.feed_service.branch_likes_repo.get_user_preferences",
+        "services.discovery.feed_service.branch_likes_repo.get_user_preferences",
         mock_get_user_preferences,
     )
     monkeypatch.setattr(
-        "services.feed_service.branch_likes_repo.get_popularity_scores",
+        "services.discovery.feed_service.branch_likes_repo.get_popularity_scores",
         mock_branch_popularity,
     )
     monkeypatch.setattr(
-        "services.feed_service.favorites_cart_repo.get_popularity_scores",
+        "services.discovery.feed_service.favorites_cart_repo.get_popularity_scores",
         mock_popularity,
     )
 
@@ -569,7 +569,7 @@ async def test_full_parallel_feed_performance(monkeypatch, n_products, threshold
         return {p.id: 0.5 for p in products[: n_products // 4]}
 
     monkeypatch.setattr(
-        "services.feed_service.favorites_cart_repo.get_popularity_scores",
+        "services.discovery.feed_service.favorites_cart_repo.get_popularity_scores",
         mock_popularity,
     )
 
@@ -580,16 +580,16 @@ async def test_full_parallel_feed_performance(monkeypatch, n_products, threshold
         return []
 
     monkeypatch.setattr(
-        "services.feed_service.searches_repo.get_user_click_preferences", mock_click_prefs
+        "services.discovery.feed_service.searches_repo.get_user_click_preferences", mock_click_prefs
     )
     monkeypatch.setattr(
-        "services.feed_service.branch_likes_repo.get_by_user", mock_branch_likes
+        "services.discovery.feed_service.branch_likes_repo.get_by_user", mock_branch_likes
     )
 
     async def mock_orders(_user_id, status=None, limit=50, offset=0):
         return [], 0
 
-    monkeypatch.setattr("services.feed_service.orders_repo.get_by_customer", mock_orders)
+    monkeypatch.setattr("services.discovery.feed_service.orders_repo.get_by_customer", mock_orders)
 
     start = time.perf_counter()
     results = await asyncio.gather(

@@ -95,7 +95,7 @@ def test_other_courier_cannot_deliver(world: World, order_on_the_way):
 
 def test_unapproved_user_cannot_act_as_courier(world: World):
     """Sin solicitud COURIER aprobada no hay operaciones de chofer: antes bastaba
-    con estar autenticado (services/courier_access.py)."""
+    con estar autenticado (services/access/courier_access.py)."""
     order = world.create_order(payment="cash")
     world.accept(order["id"])
     taken = world.client.gql_error(

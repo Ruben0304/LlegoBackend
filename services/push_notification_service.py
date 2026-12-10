@@ -44,7 +44,7 @@ def _stringify_fcm_data(data: Optional[Dict[str, Any]]) -> Dict[str, str]:
 
     Reuses the same keys the backend already builds for the order push
     payload (see ``_send_order_status_notification`` in
-    ``services/orders_service.py``, e.g. ``type``, ``orderId``); every value
+    ``services/orders/service.py``, e.g. ``type``, ``orderId``); every value
     must become a string for FCM to accept the message.
     """
     if not data:

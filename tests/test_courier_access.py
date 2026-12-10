@@ -1,4 +1,4 @@
-"""Acceso a las operaciones de mensajero (services/courier_access.py).
+"""Acceso a las operaciones de mensajero (services/access/courier_access.py).
 
 Antes bastaba con estar autenticado: la primera operación de chofer de cualquier
 usuario le creaba un registro en `delivery_persons` y ya podía ver pedidos
@@ -31,16 +31,16 @@ import schema.extensions as extensions
 import schema.orders.mutations as mutations
 import schema.orders.queries as queries
 import schema.payments.mutations as payment_mutations
-import services.courier_access as courier_access
+import services.access.courier_access as courier_access
 from core.config import settings
 from domain.orders import OrderStatus
-from services.courier_access import (
+from services.access.courier_access import (
     COURIER_NOT_APPROVED,
     CourierNotApprovedError,
     is_approved_courier,
     require_courier,
 )
-from services.orders_service import OrderService
+from services.orders.service import OrderService
 from utils.auth import create_access_token
 
 USER_ID = "507f1f77bcf86cd799439015"

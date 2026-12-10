@@ -19,10 +19,10 @@ import pytest
 from orders_patch import patch_orders
 
 import schema.businesses.mutations as business_mutations
-import services.orders_service as orders_service_mod
+import services.orders.service as orders_service_mod
 from core.config import settings
 from domain.orders import ALLOWED_TRANSITIONS, OrderStatus
-from services.payments_service import payment_service
+from services.payments.service import payment_service
 from utils.s3 import clave_en_carpeta
 
 USER_ID = "507f1f77bcf86cd799439011"

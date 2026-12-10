@@ -18,7 +18,7 @@ from repositories.payments_attempt_repository import (
     REUSABLE_ATTEMPT_STATUSES as _REUSABLE_ATTEMPT_STATUSES,
     PaymentAttemptRepository,
 )
-from services.access_checker import access_checker
+from services.access.access_checker import access_checker
 from services.payments import support as payments_support
 from services.payments.enabled_methods import ENABLED_PAYMENT_METHOD_TYPES
 from utils.dinero import porcentaje, redondear, sumar, total_pedido
@@ -27,7 +27,7 @@ from services.payments.providers.registry import (
     ALL_DIGITAL_PROVIDERS,
     DIGITAL_PAYMENT_PROVIDERS,
 )
-from services.shortcut_transfer_service import (
+from services.payments.shortcut_transfer_service import (
     shortcut_transfer_service,
     transfers_covering_amount,
     transfers_for_payment_method,
@@ -369,7 +369,7 @@ class PaymentService(CashKycMixin):
             PaymentAttemptStatus.AWAITING_KYC,
             PaymentAttemptStatus.PROCESSING,
         }:
-            from services.orders_service import order_service
+            from services.orders.service import order_service
 
             await order_service.extend_payment_deadline(order_id)
 
@@ -458,7 +458,7 @@ class PaymentService(CashKycMixin):
 
         # El pedido pasa a PAYMENT_IN_PROGRESS: deja de mostrarse "Pagar", el
         # negocio ve el cambio en vivo y el pedido ya no se cancela solo.
-        from services.orders_service import order_service
+        from services.orders.service import order_service
 
         try:
             await order_service.mark_payment_sent(str(attempt.orderId))
@@ -941,7 +941,7 @@ class PaymentService(CashKycMixin):
     ) -> None:
         """Cliente dueno, admin, staff de la sucursal o mensajero asignado."""
         from repositories import orders_repo
-        from services.orders_service import order_service
+        from services.orders.service import order_service
 
         order = await orders_repo.get_by_id(order_id)
         if not order:

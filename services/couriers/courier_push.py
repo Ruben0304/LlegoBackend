@@ -24,7 +24,7 @@ from zoneinfo import ZoneInfo
 
 from domain.orders import OrderActor, OrderStatus
 from services.branch_hours import BRANCH_TIMEZONE
-from services.orders_utils import haversine_distance
+from services.orders.utils import haversine_distance
 
 logger = logging.getLogger(__name__)
 
@@ -283,7 +283,7 @@ async def broadcast_new_order(order: Any, exclude_delivery_person_ids: Iterable[
     """
     from repositories import branches_repo
     from repositories.orders_repository import delivery_persons_repo, orders_repo
-    from services.courier_presence import fetch_online_couriers_sync
+    from services.couriers.courier_presence import fetch_online_couriers_sync
 
     try:
         if getattr(order, "deliveryMode", None) in ("pickup", "pickup_only"):

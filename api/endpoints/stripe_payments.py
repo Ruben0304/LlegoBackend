@@ -343,7 +343,7 @@
 #         await _acknowledge_settled_intent(payment_intent_id, event_id)
 #         return
 #     if metadata.get("type", "wallet_recharge") == "order_payment":
-#         from services.payments_service import payment_service
+#         from services.payments.service import payment_service
 #         await payment_service.handle_stripe_webhook(payment_intent_id, "payment_intent.succeeded", event_id)
 #     else:
 #         if metadata.get("atomic_version") != "1":
@@ -358,7 +358,7 @@
 # async def handle_payment_failure(payment_intent: dict, event_id: str):
 #     metadata = payment_intent.get("metadata", {})
 #     if metadata.get("type") == "order_payment":
-#         from services.payments_service import payment_service
+#         from services.payments.service import payment_service
 #         await payment_service.handle_stripe_webhook(payment_intent["id"], "payment_intent.payment_failed", event_id)
 #
 #

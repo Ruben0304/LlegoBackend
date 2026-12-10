@@ -8,7 +8,7 @@ from bson import ObjectId
 from strawberry.types import Info
 
 from repositories import branch_menus_repo
-from services.access_checker import access_checker
+from services.access.access_checker import access_checker
 from utils.graphql_auth import apply_optional_jwt
 from utils.s3 import delete_file
 

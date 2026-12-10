@@ -9,8 +9,8 @@ import strawberry
 from strawberry.types import Info
 
 from services.ads_service import ads_service
-from services.feed_service import feed_service
-from services.scoring_service import scoring_service
+from services.discovery.feed_service import feed_service
+from services.discovery.scoring_service import scoring_service
 from utils.cache import mem_cache
 from utils.graphql_auth import apply_optional_jwt, require_role
 from utils.s3 import get_public_url

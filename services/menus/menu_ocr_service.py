@@ -11,7 +11,7 @@ from PIL import Image, ImageOps
 
 from domain.models import BranchMenu
 from repositories import branch_menus_repo
-from services.menu_ocr_utils import (
+from services.menus.menu_ocr_utils import (
     assess_quality,
     build_index_fields,
     limit_lines,

@@ -181,7 +181,7 @@ def test_registro_guarda_el_correo_en_minusculas(monkeypatch):
 
 
 def test_codigo_de_entrega_se_bloquea_tras_5_fallos(monkeypatch):
-    import services.orders_service as orders_service_mod
+    import services.orders.service as orders_service_mod
     from domain.orders import OrderStatus
 
     servicio = orders_service_mod.order_service
@@ -231,7 +231,7 @@ def test_codigo_de_entrega_se_bloquea_tras_5_fallos(monkeypatch):
 
 
 def test_soporte_desbloquea_el_codigo_de_entrega(monkeypatch):
-    import services.orders_service as orders_service_mod
+    import services.orders.service as orders_service_mod
 
     servicio = orders_service_mod.order_service
     pedido = SimpleNamespace(deliveryVerificationCode="4821")

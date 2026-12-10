@@ -43,7 +43,7 @@ def test_porcentaje():
 
 def test_el_pago_cobra_lo_mismo_que_el_total_del_pedido():
     """Una sola fórmula: el intento de pago (sin comisión) coincide con order.total."""
-    from services.payments_service import PaymentService
+    from services.payments.service import PaymentService
 
     subtotal = 33.35
     envio = 12.345

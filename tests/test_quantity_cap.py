@@ -3,8 +3,8 @@
 import pytest
 
 import services.orders.snapshots as snapshots_mod
-import services.orders_service as mod
-from services.orders_service import MAX_ITEM_QUANTITY, MAX_ORDER_QUANTITY, OrderValidationError
+import services.orders.service as mod
+from services.orders.service import MAX_ITEM_QUANTITY, MAX_ORDER_QUANTITY, OrderValidationError
 
 pytestmark = pytest.mark.asyncio
 

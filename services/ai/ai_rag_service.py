@@ -20,14 +20,14 @@ from repositories import (
     products_repo,
     users_repo,
 )
-from services.ai_models import (
+from services.ai.ai_models import (
     AiFinalResponse,
     AiIntentAnalysis,
     DraftOrderData,
     SearchContext,
     SearchQuery,
 )
-from services.vector_search_service import VectorSearchService
+from services.discovery.vector_search_service import VectorSearchService
 
 T = TypeVar("T", bound=BaseModel)
 

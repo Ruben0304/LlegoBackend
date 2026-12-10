@@ -674,7 +674,7 @@ async def upload_branch_menu_image(
     if not user_id:
         raise HTTPException(status_code=401, detail="No autorizado")
 
-    from services.access_checker import access_checker
+    from services.access.access_checker import access_checker
 
     if not ObjectId.is_valid(branch_id):
         raise HTTPException(status_code=400, detail="Sucursal inválida")

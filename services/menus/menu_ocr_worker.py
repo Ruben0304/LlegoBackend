@@ -1,7 +1,7 @@
 """Background worker for processing pending menu OCR tasks."""
 
 from repositories import branch_menus_repo
-from services.menu_ocr_service import process_menu
+from services.menus.menu_ocr_service import process_menu
 
 
 async def process_pending_menus(batch_limit: int = 5, stale_after_seconds: int = 600) -> int:

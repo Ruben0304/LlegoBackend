@@ -15,7 +15,7 @@ from orders_patch import patch_orders
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
-import services.orders_service as orders_service_mod
+import services.orders.service as orders_service_mod
 
 MAX_INTENTOS = 5
 CODIGO = "4821"

@@ -23,9 +23,9 @@ import pytest
 from pymongo.errors import DuplicateKeyError
 
 import schema.orders.mutations as order_mutations
-import services.orders_utils as orders_utils
-from services.orders_service import order_service
-from services.payments_service import payment_service
+import services.orders.utils as orders_utils
+from services.orders.service import order_service
+from services.payments.service import payment_service
 
 
 def test_el_pago_incluye_cargo_de_servicio_y_descuentos():

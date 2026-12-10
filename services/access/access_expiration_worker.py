@@ -1,6 +1,6 @@
 """Background worker to expire temporary business and branch access."""
 from repositories import business_access_repo, branch_invitations_repo
-from services.access_manager import access_manager
+from services.access.access_manager import access_manager
 
 
 async def expire_old_accesses() -> None:

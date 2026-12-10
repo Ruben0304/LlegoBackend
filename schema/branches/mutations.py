@@ -19,7 +19,7 @@ from repositories import (
     products_repo,
     store_locations_repo,
 )
-from services.access_checker import access_checker
+from services.access.access_checker import access_checker
 from services.branch_hours import normalize_daily_override_input
 from utils.graphql_auth import apply_optional_jwt
 from utils.s3 import clave_en_carpeta, delete_file
@@ -247,7 +247,7 @@ class BranchMutation:
         )
 
         # Sync business-level access to the new branch
-        from services.access_manager import access_manager
+        from services.access.access_manager import access_manager
 
         await access_manager.sync_business_access_to_new_branch(created_branch.id)
 

@@ -19,7 +19,7 @@ os.environ.setdefault("S3_BUCKET_NAME", "test")
 from core.config import settings
 from domain.payments import PaymentAttemptStatus
 from services.kyc.gemini_kyc_adapter import GeminiKycAdapter
-from services.payments_service import payment_service
+from services.payments.service import payment_service
 
 ORDER_ID = "507f1f77bcf86cd799439011"
 BRANCH_ID = "507f1f77bcf86cd799439012"

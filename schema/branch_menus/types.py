@@ -6,7 +6,7 @@ from typing import Annotated, Optional
 import strawberry
 from strawberry.types import Info
 
-from services.menu_ocr_utils import QUALITY_MESSAGES_ES
+from services.menus.menu_ocr_utils import QUALITY_MESSAGES_ES
 from utils.s3 import get_public_url
 
 

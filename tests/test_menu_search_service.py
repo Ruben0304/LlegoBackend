@@ -4,8 +4,8 @@ import pytest
 from unittest.mock import AsyncMock, patch
 from datetime import datetime
 
-from services.menu_search_service import search_menus, rank_results
-from services.menu_ocr_utils import QUALITY_MESSAGES_ES
+from services.menus.menu_search_service import search_menus, rank_results
+from services.menus.menu_ocr_utils import QUALITY_MESSAGES_ES
 from schema.branch_menus.types import menu_to_type
 
 

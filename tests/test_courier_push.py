@@ -29,9 +29,9 @@ import repositories
 import schema.orders.mutations as order_mutations
 import schema.orders.queries as order_queries
 import schema.orders.subscriptions as subscriptions
-import services.courier_presence as courier_presence
-import services.courier_push as courier_push
-import services.orders_service as orders_module
+import services.couriers.courier_presence as courier_presence
+import services.couriers.courier_push as courier_push
+import services.orders.service as orders_module
 from domain.business_types import DeviceToken
 from domain.orders import (
     DeliveryAddress,
@@ -51,7 +51,7 @@ from repositories.device_token_repository import (
     token_audience,
 )
 from repositories.orders_repository import delivery_persons_repo, orders_repo
-from services.orders_service import OrderService
+from services.orders.service import OrderService
 from services.push_notification_service import push_service
 
 OK = {"success": 1, "failed": 0, "failed_tokens": []}

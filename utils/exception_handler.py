@@ -5,7 +5,7 @@ from typing import Optional
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
-from services.error_analysis_service import sanitize_sensitive_data
+from services.ai.error_analysis_service import sanitize_sensitive_data
 from domain.error_logs import ErrorSource
 from utils.client_ip import get_client_ip as client_ip_from_request
 
@@ -37,7 +37,7 @@ async def log_exception(
     # Import here to avoid circular imports at module load time
     from core.sandbox import is_sandbox
     from repositories.error_log_repository import error_log_repo
-    from services.error_analysis_service import error_analysis_service
+    from services.ai.error_analysis_service import error_analysis_service
 
     # Errores de los tests E2E: ni se registran ni se analizan con IA.
     if is_sandbox():

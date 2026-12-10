@@ -5,10 +5,10 @@ solicitud de tipo ``business`` (quiere vender) o ``courier`` (quiere repartir). 
 equipo la gestiona desde el Panel Admin: llama al solicitante, la marca como
 contactada y la aprueba o la rechaza.
 
-Aprobar da acceso (services/partner_requests_service.py):
+Aprobar da acceso (services/access/partner_requests_service.py):
 
 - ``courier``: el usuario queda como mensajero aprobado. La fuente de verdad es
-  ``delivery_persons.approved`` (services/courier_access.py), no esta colección.
+  ``delivery_persons.approved`` (services/access/courier_access.py), no esta colección.
 - ``business``: se aprueban los negocios pendientes del usuario y los que registre
   después nacen aprobados.
 """

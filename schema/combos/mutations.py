@@ -8,7 +8,7 @@ from strawberry.types import Info
 from repositories import branches_repo, combos_repo, products_repo
 from schema.combos.inputs import CreateComboInput, UpdateComboInput
 from schema.combos.types import ComboType, combo_to_type
-from services.access_checker import access_checker
+from services.access.access_checker import access_checker
 from utils.currency import branch_accepts_currency, normalize_currency
 from utils.graphql_auth import apply_optional_jwt
 

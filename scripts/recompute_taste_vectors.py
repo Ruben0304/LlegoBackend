@@ -22,7 +22,7 @@ from clients import (  # noqa: E402
     connect_to_qdrant,
     ensure_collections_and_indexes,
 )
-from services.taste_vector_service import recompute_all_taste_vectors  # noqa: E402
+from services.discovery.taste_vector_service import recompute_all_taste_vectors  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 

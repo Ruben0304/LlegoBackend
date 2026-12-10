@@ -2,7 +2,7 @@
 
 Lo usan las mutations `approveBusiness`/`rejectBusiness` (schema/businesses/mutations.py)
 y aprobar una solicitud BUSINESS del registro de socios
-(services/partner_requests_service.py), que aprueba de golpe los negocios pendientes
+(services/access/partner_requests_service.py), que aprueba de golpe los negocios pendientes
 del solicitante. Un solo sitio para que los dos caminos dejen el negocio y sus
 sucursales igual.
 """

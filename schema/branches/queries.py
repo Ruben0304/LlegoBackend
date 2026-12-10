@@ -27,7 +27,7 @@ from schema.pagination import (
     encode_scored_cursor,
 )
 from schema.wallet.types import WalletBalanceType
-from services.scoring_service import scoring_service
+from services.discovery.scoring_service import scoring_service
 from utils.graphql_auth import apply_optional_jwt
 from utils.rate_limit import rate_limit_graphql
 
@@ -272,7 +272,7 @@ class BranchQuery:
             first = min(first, 50)
 
         if use_vector_search:
-            from services.vector_search_service import VectorSearchService
+            from services.discovery.vector_search_service import VectorSearchService
 
             try:
                 vector_service = VectorSearchService()

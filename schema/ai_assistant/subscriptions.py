@@ -6,8 +6,8 @@ from typing import AsyncGenerator, Optional
 import strawberry
 from strawberry.types import Info
 
-from services.ai_quota_service import ai_quota_service
-from services.ai_rag_service import get_ai_rag_service
+from services.ai.ai_quota_service import ai_quota_service
+from services.ai.ai_rag_service import get_ai_rag_service
 from utils.graphql_auth import require_auth
 from utils.rate_limit import rate_limit_graphql
 

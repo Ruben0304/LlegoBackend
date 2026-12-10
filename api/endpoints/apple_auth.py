@@ -10,7 +10,7 @@ from pydantic import BaseModel
 
 from core.config import settings
 from repositories import auth_code_repo, auth_repo, users_repo
-from services.apple_web_auth import (
+from services.access.apple_web_auth import (
     exchange_code_for_tokens,
     get_authorization_url,
     verify_id_token,

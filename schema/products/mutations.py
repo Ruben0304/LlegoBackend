@@ -13,8 +13,8 @@ from utils.currency import branch_accepts_currency
 from utils.graphql_auth import apply_optional_jwt
 from utils.serialization import to_strawberry_dict
 from utils.s3 import delete_file
-from services.access_checker import access_checker
-from services.qdrant_indexing_service import qdrant_indexing_service
+from services.access.access_checker import access_checker
+from services.discovery.qdrant_indexing_service import qdrant_indexing_service
 
 
 async def _validate_variant_lists_belong_to_business(

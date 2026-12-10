@@ -38,7 +38,7 @@ from schema.orders.types import (
     VehicleTypeEnum,
     vehicle_type_for_graphql,
 )
-from services.orders_service import VEHICLE_REQUIRED_MESSAGE, OrderService
+from services.orders.service import VEHICLE_REQUIRED_MESSAGE, OrderService
 
 DP_ID = str(ObjectId())
 USER_ID = str(ObjectId())
