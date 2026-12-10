@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 from bson import ObjectId
+from orders_patch import patch_orders
 
 import repositories.cash_settlement_repository as repo_mod
 import services.orders_service as mod
@@ -103,7 +104,7 @@ async def test_recogida_en_tienda_en_efectivo_crea_liquidacion_sin_repartidor(se
     async def acceso(*_a, **_k):
         return None
 
-    monkeypatch.setattr(mod, "access_checker", SimpleNamespace(require_branch_access=acceso))
+    patch_orders(monkeypatch, "access_checker", SimpleNamespace(require_branch_access=acceso))
     await servicio.deliver_pickup_order(str(p.id), "u1", "4821")
     (doc,) = coleccion.docs.values()
     assert doc["deliveryPersonId"] is None
@@ -113,7 +114,7 @@ async def test_fallo_al_insertar_no_impide_la_entrega(servicio, monkeypatch, cap
     async def falla(*_a, **_k):
         raise RuntimeError("mongo caído")
 
-    monkeypatch.setattr(mod, "cash_settlements_repo", SimpleNamespace(create_for_order=falla))
+    patch_orders(monkeypatch, "cash_settlements_repo", SimpleNamespace(create_for_order=falla))
     with caplog.at_level("ERROR"):
         entregado = await servicio.confirm_delivery(str(servicio.pedido.id), "u1", "4821")
     assert entregado is servicio.pedido

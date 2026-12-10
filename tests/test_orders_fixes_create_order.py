@@ -3,6 +3,7 @@
 from types import SimpleNamespace
 
 import pytest
+from orders_patch import patch_orders
 
 import services.orders_service as mod
 from services.orders_service import OrderValidationError
@@ -38,7 +39,7 @@ def servicio(monkeypatch):
         acceptingOrders=True, isDemoStore=False, schedule=None, acceptedCurrency="BOTH",
         paymentMethodIds=[],
     )
-    monkeypatch.setattr(mod, "branches_repo", SimpleNamespace(get_by_id=_async(rama)))
+    patch_orders(monkeypatch, "branches_repo", SimpleNamespace(get_by_id=_async(rama)))
     monkeypatch.setattr("repositories.businesses_repo", SimpleNamespace(
         get_by_id=_async(SimpleNamespace(id="biz1", approvalStatus="approved"))
     ))
@@ -50,7 +51,7 @@ def servicio(monkeypatch):
 
 def _metodo(monkeypatch, method):
     doc = SimpleNamespace(id="m1", code="x", method=method, currency="USD")
-    monkeypatch.setattr(mod, "payment_methods_repo", SimpleNamespace(
+    patch_orders(monkeypatch, "payment_methods_repo", SimpleNamespace(
         get_by_id=_async(doc), get_by_code=_async(doc)
     ))
 

@@ -41,7 +41,7 @@ def test_el_pago_incluye_cargo_de_servicio_y_descuentos():
 
 
 def test_metodo_de_pago_inventado():
-    with patch("services.orders_service.payment_methods_repo") as repo:
+    with patch("services.orders.payments.payment_methods_repo") as repo:
         repo.get_by_code = AsyncMock(return_value=None)
         repo.get_by_id = AsyncMock(return_value=None)
         with pytest.raises(ValueError, match="Método de pago no válido"):

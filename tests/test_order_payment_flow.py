@@ -18,6 +18,7 @@ os.environ.setdefault("S3_BUCKET_NAME", "test")
 
 import pytest
 from bson import ObjectId
+from orders_patch import patch_orders
 
 import services.orders_service as orders_module
 import services.payments_service as payments_module
@@ -260,9 +261,9 @@ def env(monkeypatch):
         return None
 
     service._emit_tracking_event = _no_emit
-    monkeypatch.setattr(orders_module, "payment_attempts_repo", attempt_repo)
-    monkeypatch.setattr(orders_module, "access_checker", access)
-    monkeypatch.setattr(orders_module, "order_service", service)
+    patch_orders(monkeypatch, "payment_attempts_repo", attempt_repo)
+    patch_orders(monkeypatch, "access_checker", access)
+    patch_orders(monkeypatch, "order_service", service)
     monkeypatch.setattr(payments_module, "access_checker", access)
 
     payments = PaymentService()

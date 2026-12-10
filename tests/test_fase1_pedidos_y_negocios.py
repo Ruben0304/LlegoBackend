@@ -16,6 +16,7 @@ os.environ.setdefault("AWS_ENDPOINT_URL", "https://s3.amazonaws.com")
 os.environ.setdefault("S3_BUCKET_NAME", "test-bucket")
 
 import pytest
+from orders_patch import patch_orders
 
 import schema.businesses.mutations as business_mutations
 import services.orders_service as orders_service_mod
@@ -54,7 +55,7 @@ def test_la_tienda_entrega_la_recogida_con_el_codigo(monkeypatch):
     monkeypatch.setattr(servicio, "_is_cash_payment_method", AsyncMock(return_value=True))
     monkeypatch.setattr(servicio, "update_status", AsyncMock(return_value="entregado"))
     acceso = SimpleNamespace(require_branch_access=AsyncMock())
-    monkeypatch.setattr(orders_service_mod, "access_checker", acceso)
+    patch_orders(monkeypatch, "access_checker", acceso)
 
     assert asyncio.run(servicio.deliver_pickup_order("p1", USER_ID, "4821")) == "entregado"
     acceso.require_branch_access.assert_awaited_once_with(USER_ID, "b1")

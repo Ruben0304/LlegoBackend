@@ -11,6 +11,7 @@ import threading
 from types import SimpleNamespace
 
 import pytest
+from orders_patch import patch_orders
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
@@ -299,7 +300,7 @@ async def test_entrega_por_mensajero_y_recogida_comparten_el_limite(monkeypatch,
     async def complete_delivery(*_a, **_k):
         return None
 
-    monkeypatch.setattr(orders_service_mod, "access_checker", Acceso())
+    patch_orders(monkeypatch, "access_checker", Acceso())
     monkeypatch.setattr(servicio, "update_status", update_status)
     monkeypatch.setattr(
         servicio,
