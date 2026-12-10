@@ -21,7 +21,7 @@ from bson import ObjectId
 from motor.motor_asyncio import AsyncIOMotorClient
 
 import repositories.payments_attempt_repository as repo_module
-import services.payments_service as payments_module
+from core.config import settings
 from repositories.payments_attempt_repository import (
     ACTIVE_ATTEMPT_STATUSES,
     ACTIVE_ATTEMPT_UNIQUE_INDEX,
@@ -86,7 +86,7 @@ async def _scenario(monkeypatch, method_id, method_type):
         service._get_payment_method = get_method
         service._get_branch = get_branch
         service._update_order_payment_attempt = noop
-        monkeypatch.setattr(payments_module.settings, "cash_kyc_feature_enabled", False)
+        monkeypatch.setattr(settings, "cash_kyc_feature_enabled", False)
 
         from services.orders_service import order_service
 
