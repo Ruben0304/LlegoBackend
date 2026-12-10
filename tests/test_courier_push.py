@@ -52,6 +52,7 @@ from repositories.device_token_repository import (
     token_audience,
 )
 from repositories.orders_repository import delivery_persons_repo, orders_repo
+from services.couriers import delivery_service
 from services.orders.service import OrderService
 from services.push_notification_service import push_service
 
@@ -625,8 +626,13 @@ def test_courier_push_failure_does_not_break_status_change(service, monkeypatch)
 def test_admin_assignment_pushes_to_courier(monkeypatch):
     order = make_order(OrderStatus.READY_FOR_PICKUP, deliveryPersonId=COURIER_ID)
     monkeypatch.setattr(order_mutations, "require_role", lambda jwt, info, roles: "admin-1")
+    sin_asignar = make_order(OrderStatus.READY_FOR_PICKUP)
+    courier = SimpleNamespace(id=COURIER_ID, approved=True, vehicleType="moto")
+    monkeypatch.setattr(delivery_service.orders_repo, "get_by_id", AsyncMock(return_value=sin_asignar))
+    monkeypatch.setattr(delivery_service.orders_repo, "get_current_delivery", AsyncMock(return_value=None))
+    monkeypatch.setattr(delivery_service.delivery_persons_repo, "get_by_id", AsyncMock(return_value=courier))
     monkeypatch.setattr(order_mutations.orders_repo, "assign_delivery_person", AsyncMock(return_value=order))
-    monkeypatch.setattr(order_mutations.delivery_persons_repo, "assign_order", AsyncMock())
+    monkeypatch.setattr(order_mutations.delivery_persons_repo, "assign_order", AsyncMock(return_value=courier))
     notify = AsyncMock()
     monkeypatch.setattr(courier_push, "notify_assigned_courier", notify)
 

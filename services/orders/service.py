@@ -1138,39 +1138,46 @@ class OrderService(
         # Idempotency: if this courier already accepted this order (i.e. a previous
         # request succeeded on the backend but the response was lost in transit),
         # just return the current order state instead of erroring.
-        if order.deliveryPersonId and self._ids_equal(order.deliveryPersonId, delivery_person.id):
+        already_mine = bool(order.deliveryPersonId) and self._ids_equal(
+            order.deliveryPersonId, delivery_person.id
+        )
+        # Ya asignado a este mensajero y con la transición hecha: devolver el pedido.
+        # Si sigue en AWAITING_DELIVERY_ACCEPTANCE lo asignó un admin a mano: su aceptación
+        # debe completar la misma transición que una aceptación normal.
+        if already_mine and order.status != OrderStatus.AWAITING_DELIVERY_ACCEPTANCE:
             print(f"[COURIER] accept_order_for_payment idempotent — already accepted, status={order.status.value}")
             return order
 
         if not delivery_person.vehicleType:
             raise ValueError(VEHICLE_REQUIRED_MESSAGE)
 
-        if order.status != OrderStatus.AWAITING_DELIVERY_ACCEPTANCE:
-            raise ValueError("El pedido no está esperando confirmación del mensajero")
+        if not already_mine:
+            if order.status != OrderStatus.AWAITING_DELIVERY_ACCEPTANCE:
+                raise ValueError("El pedido no está esperando confirmación del mensajero")
 
-        if order.deliveryPersonId:
-            raise ValueError("El pedido ya fue tomado por otro mensajero")
-
-        # Una entrega a la vez: AppMensajeros trabaja con un solo pedido en curso
-        # (myCurrentDelivery) y accept_delivery ya lo exigía. Se mira el estado real
-        # de los pedidos, no delivery_person.currentOrderId, que puede quedarse viejo.
-        current = await self.orders_repo.get_current_delivery(delivery_person.id)
-        if current and not self._ids_equal(current.id, order_id):
-            raise ValueError("Ya tienes un pedido en curso")
-
-        reserved_order = await self.orders_repo.set_delivery_person(
-            order_id, delivery_person.id
-        )
-        if not reserved_order:
-            # Could be a race between two couriers. Reload and check who won.
-            order_check = await self.orders_repo.get_by_id(order_id)
-            if order_check and order_check.deliveryPersonId and self._ids_equal(
-                order_check.deliveryPersonId, delivery_person.id
-            ):
-                print(f"[COURIER] set_delivery_person race — we won on a previous tick, continuing")
-                reserved_order = order_check
-            else:
+            if order.deliveryPersonId:
                 raise ValueError("El pedido ya fue tomado por otro mensajero")
+
+            # Una entrega a la vez: AppMensajeros trabaja con un solo pedido en curso
+            # (myCurrentDelivery) y accept_delivery ya lo exigía. Se mira el estado real
+            # de los pedidos, no delivery_person.currentOrderId, que puede quedarse viejo.
+            current = await self.orders_repo.get_current_delivery(delivery_person.id)
+            if current and not self._ids_equal(current.id, order_id):
+                raise ValueError("Ya tienes un pedido en curso")
+
+            reserved_order = await self.orders_repo.set_delivery_person(
+                order_id, delivery_person.id
+            )
+            if not reserved_order:
+                # Could be a race between two couriers. Reload and check who won.
+                order_check = await self.orders_repo.get_by_id(order_id)
+                if order_check and order_check.deliveryPersonId and self._ids_equal(
+                    order_check.deliveryPersonId, delivery_person.id
+                ):
+                    print(f"[COURIER] set_delivery_person race — we won on a previous tick, continuing")
+                    reserved_order = order_check
+                else:
+                    raise ValueError("El pedido ya fue tomado por otro mensajero")
 
         await self.delivery_repo.assign_order(delivery_person.id, order_id)
 

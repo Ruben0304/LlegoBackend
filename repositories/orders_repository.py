@@ -664,13 +664,24 @@ class OrderRepository:
         return [self._doc_to_order(doc) async for doc in cursor]
 
     async def assign_delivery_person(
-        self, order_id: str, delivery_person_id: str, estimated_delivery_time: datetime
+        self,
+        order_id: str,
+        delivery_person_id: str,
+        estimated_delivery_time: datetime,
+        only_unassigned_in_statuses: Optional[List[OrderStatus]] = None,
     ) -> Optional[Order]:
-        """Assign a delivery person to an order."""
+        """Assign a delivery person to an order.
+
+        Con `only_unassigned_in_statuses` la asignación es condicional: solo si el pedido
+        sigue en uno de esos estados y sin mensajero (devuelve None si otro se adelantó)."""
         collection = self._get_collection()
         now = datetime.utcnow()
+        query: Dict[str, Any] = {"_id": self._to_object_id(order_id)}
+        if only_unassigned_in_statuses is not None:
+            query["status"] = {"$in": [st.value for st in only_unassigned_in_statuses]}
+            query["deliveryPersonId"] = None
         result = await collection.find_one_and_update(
-            {"_id": self._to_object_id(order_id)},
+            query,
             {
                 "$set": {
                     "deliveryPersonId": self._to_object_id(delivery_person_id),
