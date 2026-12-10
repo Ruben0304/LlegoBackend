@@ -1,7 +1,6 @@
 """Service for indexing entities in Qdrant after creation in MongoDB."""
 import logging
 import uuid
-from typing import Optional, List
 from qdrant_client.models import PointStruct
 
 from clients import delete_by_mongo_id, get_qdrant_client
