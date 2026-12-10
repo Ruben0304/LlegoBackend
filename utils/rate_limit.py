@@ -30,10 +30,18 @@ RATE_LIMITS = {
     "search": 10,        # Vector search (expensive)
     "menu_search": 30,   # Menu (OCR text) search: indexed Mongo query, cheap
     "ai": 2,             # AI Assistant (very expensive)
-    # Login y registro por GraphQL: por IP con margen (muchos clientes salen por la misma
-    # IP de la operadora) y por correo, que frena probar contraseñas aunque cambie la IP.
-    "login_ip": 30,
-    "login_email": 10,
+    # Login por GraphQL: solo cuentan los FALLOS (un login correcto no gasta cupo ni se
+    # bloquea por fallos ajenos hasta el tope). Por IP+correo (frena probar contraseñas
+    # de una cuenta; un tercero con la misma IP CGNAT no bloquea a otros correos) y por IP
+    # con más margen (muchos clientes salen por la misma IP de la operadora).
+    "login_fail_pair": 8,   # 8 fallos/min por IP+correo
+    "login_fail_ip": 60,    # 60 fallos/min por IP
+    # Registro y login social (cuentan cada intento, no hay "fallo" que distinguir).
+    "register_ip": 20,
+    "social_login_ip": 60,
+    # Mutaciones de dinero/pedidos, por usuario: topes muy por encima del uso real.
+    "orders_write": 20,     # createOrder, cancelOrder
+    "payments_write": 30,   # initiatePayment, confirmPaymentSent
 }
 
 # For slowapi decorators (REST endpoints)
@@ -47,18 +55,69 @@ RATE_LIMIT_UPLOADS = "6/minute"
 
 redis_client: Optional[redis.Redis] = None
 
+# Si Redis no responde al arrancar (o se cae), cada instancia cuenta en memoria; se
+# reintenta la conexión en segundo plano como mucho cada REDIS_RETRY_INTERVAL_S.
+REDIS_RETRY_INTERVAL_S = 30
+_next_redis_retry = time.monotonic() + REDIS_RETRY_INTERVAL_S
+_retry_lock = threading.Lock()
+
+
+def _connect_redis() -> redis.Redis:
+    # Timeouts cortos: un host caído no puede colgar el arranque ni el hilo de reintento.
+    client = redis.from_url(
+        settings.redis_url,
+        decode_responses=True,
+        socket_connect_timeout=2,
+        socket_timeout=2,
+    )
+    client.ping()
+    return client
+
+
 def init_redis() -> bool:
     """Initialize Redis connection. Returns True if successful."""
     global redis_client
     try:
-        redis_client = redis.from_url(settings.redis_url, decode_responses=True)
-        redis_client.ping()
+        redis_client = _connect_redis()
         print(f"✓ Rate limiter connected to Redis")
         return True
     except Exception as e:
-        print(f"⚠ Redis not available: {e}")
+        print(f"⚠ Redis not available: {type(e).__name__}")
         redis_client = None
         return False
+
+
+def _reconnect_redis() -> None:
+    global redis_client
+    try:
+        client = _connect_redis()
+    except Exception as e:
+        print(f"⚠ Redis sigue sin responder: {type(e).__name__}")
+        return
+    if redis_client is None:
+        redis_client = client
+        print("✓ Rate limiter reconnected to Redis")
+
+
+def _schedule_redis_retry() -> Optional[threading.Thread]:
+    """Lanza (como mucho una vez por intervalo) un reintento en un hilo aparte.
+
+    No bloquea la petición ni lanza: mientras Redis no responda se sigue en memoria.
+    Devuelve el hilo si lo lanzó (para los tests).
+    """
+    global _next_redis_retry
+    try:
+        now = time.monotonic()
+        with _retry_lock:
+            if redis_client is not None or now < _next_redis_retry:
+                return None
+            _next_redis_retry = now + REDIS_RETRY_INTERVAL_S
+        thread = threading.Thread(target=_reconnect_redis, daemon=True)
+        thread.start()
+        return thread
+    except Exception:
+        return None
+
 
 # Initialize on module load
 _redis_available = init_redis()
@@ -108,6 +167,7 @@ def check_rate_limit(identifier: str, limit_type: str) -> tuple[bool, int]:
     key = _get_rate_limit_key(identifier, limit_type)
 
     if redis_client is None:
+        _schedule_redis_retry()
         return _check_memory_fallback(key, limit)
     
     try:
@@ -151,6 +211,21 @@ def _check_memory_fallback(key: str, limit: int) -> tuple[bool, int]:
             return False, count
         _memory_fallback[key] = count + 1
         return True, count + 1
+
+
+def peek_rate_limit(identifier: str, limit_type: str) -> bool:
+    """True si aún queda cupo en la ventana actual. No consume (check_rate_limit sí)."""
+    limit = RATE_LIMITS.get(limit_type, 30)
+    key = _get_rate_limit_key(identifier, limit_type)
+    if redis_client is not None:
+        try:
+            return int(redis_client.get(key) or 0) < limit
+        except Exception as e:
+            print(f"Rate limit peek error: {e}")
+    else:
+        _schedule_redis_retry()
+    with _memory_lock:
+        return _memory_fallback.get(key, 0) < limit
 
 
 def get_identifier_from_context(info) -> str:
@@ -221,6 +296,7 @@ def rate_limit_exceeded_handler(request: Request, exc: RateLimitExceeded):
         status_code=429,
         content={
             "error": "rate_limit_exceeded",
+            "code": "RATE_LIMITED",
             "message": "Demasiadas solicitudes. Intenta de nuevo más tarde.",
             "retry_after": exc.detail
         }

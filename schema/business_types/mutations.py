@@ -107,6 +107,11 @@ class BusinessTypeMutation:
             "osVersion": input.os_version,
             "bundleId": input.bundle_id,
         }
+        if input.environment is not None:
+            if input.environment not in ("sandbox", "production"):
+                from graphql import GraphQLError
+                raise GraphQLError("Entorno APNs inválido", extensions={"code": "VALIDATION_ERROR"})
+            token_data["environment"] = input.environment
         
         device_token = await device_token_repo.create_or_update(token_data)
         return convert_device_token_to_graphql(device_token)

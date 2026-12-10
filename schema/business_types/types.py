@@ -163,6 +163,7 @@ class RegisterDeviceTokenInput:
     """Input for registering a device token."""
     token: str
     platform: DevicePlatformEnum
+    environment: Optional[str] = None
     app_version: Optional[str] = strawberry.field(name="appVersion", default=None)
     os_version: Optional[str] = strawberry.field(name="osVersion", default=None)
     bundle_id: Optional[str] = strawberry.field(

@@ -84,7 +84,8 @@ async def global_exception_handler(request: Request, exc: Exception) -> JSONResp
             status_code=500,
             content={
                 "detail": "Error interno del servidor",
-                "error_id": error_id
+                "error_id": error_id,
+                "code": "INTERNAL_SERVER_ERROR",
             }
         )
     except Exception as log_error:
@@ -92,8 +93,29 @@ async def global_exception_handler(request: Request, exc: Exception) -> JSONResp
         print(f"Failed to log exception: {log_error}")
         return JSONResponse(
             status_code=500,
-            content={"detail": "Error interno del servidor"}
+            content={"detail": "Error interno del servidor", "code": "INTERNAL_SERVER_ERROR"}
         )
+
+
+# Mapeo status HTTP -> code estable, alineado con safe_codes de schema/extensions.py.
+_ERROR_CODES_BY_STATUS = {
+    401: "UNAUTHENTICATED",
+    403: "FORBIDDEN",
+    409: "CONFLICT",
+    422: "VALIDATION_ERROR",
+    429: "RATE_LIMITED",
+}
+
+
+def error_code_for_status(status_code: int) -> str:
+    """Codigo de error estable para un status HTTP (REST)."""
+    code = _ERROR_CODES_BY_STATUS.get(status_code)
+    if code:
+        return code
+    if status_code >= 500:
+        return "INTERNAL_SERVER_ERROR"
+    # Resto de 4xx (400, 404, 413...) usan el generico de validacion.
+    return "VALIDATION_ERROR"
 
 
 async def http_exception_handler(request: Request, exc) -> JSONResponse:
@@ -111,9 +133,14 @@ async def http_exception_handler(request: Request, exc) -> JSONResponse:
             except Exception as log_error:
                 print(f"Failed to log HTTP exception: {log_error}")
         
+        content: dict = {"detail": exc.detail, "code": error_code_for_status(exc.status_code)}
+        # Si el endpoint ya puso un code dentro de detail, se respeta (no se pisa).
+        if isinstance(exc.detail, dict) and exc.detail.get("code"):
+            content["code"] = exc.detail["code"]
         return JSONResponse(
             status_code=exc.status_code,
-            content={"detail": exc.detail}
+            content=content,
+            headers=exc.headers,
         )
     
     # Fallback for non-HTTPException

@@ -7,6 +7,8 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.encoders import jsonable_encoder
 from slowapi.errors import RateLimitExceeded
 from starlette.websockets import WebSocket
 from strawberry.fastapi import BaseContext, GraphQLRouter
@@ -22,6 +24,7 @@ from core.sandbox import activate as activate_sandbox
 from core.sandbox import deactivate as deactivate_sandbox
 from core.sandbox import key_matches as sandbox_key_matches
 from schema import schema
+from services.payments.enabled_methods import ENABLED_PAYMENT_METHOD_TYPES
 from utils.dataloaders import create_dataloaders
 from utils.exception_handler import global_exception_handler, http_exception_handler
 from utils.rate_limit import get_redis_status, limiter, rate_limit_exceeded_handler
@@ -36,6 +39,26 @@ logger = logging.getLogger(__name__)
 # FastAPI application with lifespan for all clients
 # Disable docs in production for security
 is_development = settings.environment == "development"
+
+
+def verificar_secreto_trondealer() -> None:
+    """Sin TRONDEALER_WEBHOOK_SECRET el webhook rechaza todo (falla cerrado).
+
+    TronDealer está dormido: solo se aborta el arranque si "usdt" está habilitado;
+    si no, un log CRITICAL basta para no tumbar producción por algo que hoy no se usa.
+    """
+    if settings.trondealer_webhook_secret:
+        return
+    if "usdt" in ENABLED_PAYMENT_METHOD_TYPES:
+        raise RuntimeError("TRONDEALER_WEBHOOK_SECRET es obligatorio con usdt habilitado")
+    if not is_development:
+        logger.critical(
+            "TRONDEALER_WEBHOOK_SECRET no está definido: el webhook de TronDealer "
+            "rechazará todas las peticiones hasta configurarlo"
+        )
+
+
+verificar_secreto_trondealer()
 app = FastAPI(
     title="Llego Backend",
     version="0.1.0",
@@ -52,6 +75,10 @@ app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
 # Add global exception handlers for error logging
 app.add_exception_handler(Exception, global_exception_handler)
 app.add_exception_handler(HTTPException, http_exception_handler)
+
+@app.exception_handler(RequestValidationError)
+async def request_validation_error_handler(request: Request, exc: RequestValidationError):
+    return JSONResponse(status_code=422, content={"detail": jsonable_encoder(exc.errors()), "code": "VALIDATION_ERROR"})
 
 # CORS configuration
 # Mobile apps (iOS/Android) don't need CORS - they make native requests

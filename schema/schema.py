@@ -66,8 +66,6 @@ from .users.mutations import UserMutation
 from .users.queries import UserQuery
 from .variant_lists.mutations import VariantListMutation
 from .variant_lists.queries import VariantListQuery
-from .wallet.mutations import WalletMutation
-from .wallet.queries import WalletQuery
 
 
 @strawberry.type
@@ -86,7 +84,6 @@ class Query(
     OrderQuery,
     BusinessTypeQuery,
     PaymentMethodQuery,
-    WalletQuery,
     InvitationQuery,
     AppConfigQueries,
     FeedbackQuery,
@@ -127,7 +124,6 @@ class Mutation(
     OrderMutation,
     BusinessTypeMutation,
     PaymentMutation,
-    WalletMutation,
     InvitationMutation,
     AppConfigMutations,
     FeedbackMutation,

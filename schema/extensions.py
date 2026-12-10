@@ -80,11 +80,23 @@ def _leaks_unexpected_error(error: BaseException) -> bool:
     return False
 
 
+BAD_USER_INPUT = "BAD_USER_INPUT"
+
+
+def is_variable_error(error: GraphQLError) -> bool:
+    """Error de graphql-core al validar las variables ($x con enum/tipo inválido o ausente)."""
+    return error.message.startswith("Variable '$")
+
+
 def should_mask_error(error: GraphQLError) -> bool:
     """True si el error es un fallo interno y su texto no debe llegar al cliente.
 
     Los errores sin original_error (validación de la query, sintaxis) no se tocan.
+    Los de variables sí traen original_error (el KeyError del enum inválido, en su
+    __context__), pero son un dato malo del cliente, no un fallo del servidor.
     """
+    if is_variable_error(error):
+        return False
     original = error.original_error
     if original is None:
         return False
@@ -103,7 +115,21 @@ class MaskUnexpectedErrors(MaskErrors):
         if execution_context is not None:
             self.execution_context = execution_context
 
+    def on_operation(self):
+        yield
+        result = self.execution_context.result
+        for error in (result.errors or []) if result else []:
+            if is_variable_error(error):
+                # Dato malo del cliente: con código propio y sin original_error, para que
+                # ErrorLoggingExtension no lo registre como fallo del backend.
+                error.extensions = {**(error.extensions or {}), "code": BAD_USER_INPUT}
+                error.original_error = None
+        for _ in super().on_operation():  # el enmascarado de MaskErrors, ya con la operación hecha
+            pass
+
     def anonymise_error(self, error: GraphQLError) -> GraphQLError:
+        safe_codes = {"UNAUTHENTICATED", "FORBIDDEN", "VALIDATION_ERROR", "CONFLICT", "RATE_LIMITED", "COURIER_NOT_APPROVED", "ORDER_NOT_ACTIVE", BAD_USER_INPUT}
+        code = (error.extensions or {}).get("code")
         return GraphQLError(
             message=self.error_message,
             nodes=error.nodes,
@@ -111,7 +137,7 @@ class MaskUnexpectedErrors(MaskErrors):
             positions=error.positions,
             path=error.path,
             original_error=error.original_error,
-            extensions={},
+            extensions={"code": code if code in safe_codes else "INTERNAL_SERVER_ERROR"},
         )
 
 

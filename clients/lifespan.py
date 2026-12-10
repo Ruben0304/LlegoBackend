@@ -44,18 +44,16 @@ async def lifespan(app):
     try:
         from utils import roles_vigentes
 
-        await roles_vigentes.refrescar()
-
-        async def run_roles_worker():
-            """Refresca los roles privilegiados vigentes (un rol quitado deja de valer en un minuto)."""
-            while True:
-                await asyncio.sleep(roles_vigentes.INTERVALO_S)
-                try:
-                    await roles_vigentes.refrescar()
-                except Exception as e:
-                    logger.error(f"Error refreshing roles: {e}", exc_info=True)
-
-        background_tasks.append(asyncio.create_task(run_roles_worker()))
+        roles_vigentes.exigir_carga()
+        try:
+            await roles_vigentes.refrescar()
+        except Exception as e:
+            logger.error(
+                f"No se pudieron cargar los roles vigentes ({e}): los roles privilegiados "
+                "se deniegan hasta que una lectura funcione; reintentando.",
+                exc_info=True,
+            )
+        background_tasks.append(asyncio.create_task(roles_vigentes.mantener()))
     except Exception as e:
         logger.error(f"Warning: Could not load roles: {e}")
 

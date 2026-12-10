@@ -1,6 +1,7 @@
 """Authentication repository for user login and registration."""
 
 import logging
+import re
 from datetime import datetime
 from typing import Optional
 
@@ -14,6 +15,17 @@ from utils.auth import hash_password, verify_password
 class AuthRepository:
     collection_name = "users"
     logger = logging.getLogger(__name__)
+
+    @staticmethod
+    def _normalize_email(value: Optional[object]) -> str:
+        """Email canónico para buscar y guardar: sin espacios y en minúsculas.
+
+        Devuelve "" si no hay correo útil; los llamadores que crean cuentas deciden
+        si eso es un error, aquí no se rompe.
+        """
+        if not isinstance(value, str):
+            return ""
+        return value.strip().lower()
 
     @staticmethod
     def _normalize_apple_private_email(value: Optional[object]) -> Optional[str]:
@@ -54,15 +66,26 @@ class AuthRepository:
     async def _documento_por_correo(self, email: str) -> Optional[dict]:
         """Documento crudo del usuario con ese correo, sin distinguir mayúsculas."""
         db = get_database()
-        user_data = await db[self.collection_name].find_one({"email": email})
-        if not user_data and email:
-            # Sin distinguir mayúsculas: «Ana@x.com» y «ana@x.com» son la misma cuenta
-            import re
-
-            user_data = await db[self.collection_name].find_one(
-                {"email": {"$regex": f"^{re.escape(email.strip())}$", "$options": "i"}}
-            )
-        return user_data
+        # Normalizar la entrada antes de ambos lookups: « Ana@X.com » busca «ana@x.com»
+        email = self._normalize_email(email)
+        if not email:
+            return None
+        matches = await db[self.collection_name].find(
+            {"email": email}, collation={"locale": "en", "strength": 2},
+            hint="idx_users_email_case_insensitive",
+        ).limit(2).to_list(length=2)
+        if len(matches) > 1:
+            raise ValueError("Correo duplicado: contactar a soporte")
+        if matches:
+            return matches[0]
+        # Respaldo para cuentas legacy guardadas con mayúsculas y aún sin migrar; se puede
+        # quitar cuando scripts/migrar_correos_minusculas.py haya corrido en todas las bases
+        legacy = await db[self.collection_name].find(
+            {"email": {"$regex": f"^{re.escape(email)}$", "$options": "i"}}
+        ).limit(2).to_list(length=2)
+        if len(legacy) > 1:
+            raise ValueError("Correo duplicado: contactar a soporte")
+        return legacy[0] if legacy else None
 
     async def get_user_by_email(self, email: str) -> Optional[User]:
         """Get a user by email."""
@@ -83,6 +106,7 @@ class AuthRepository:
     ) -> User:
         """Create a new user with hashed password."""
         db = get_database()
+        email = self._normalize_email(email)
         hashed_password = hash_password(password)
 
         # Generate username from email (part before @)
@@ -141,6 +165,7 @@ class AuthRepository:
         If a user with the same email exists, link the account.
         """
         db = get_database()
+        email = self._normalize_email(email)
         normalized_apple_private_email = self._normalize_apple_private_email(
             apple_private_email
         )

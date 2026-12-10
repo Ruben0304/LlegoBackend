@@ -47,7 +47,8 @@ class AppConfigQueries:
                 current_version=config.android.currentVersion,
                 update_url=config.android.updateUrl,
                 store_url=config.android.storeUrl,
-                app_size=config.android.appSize
+                app_size=config.android.appSize,
+                apk_sha256=config.android.apkSha256
             ),
             ios=IosConfigType(
                 min_version=config.ios.minVersion,
@@ -77,7 +78,8 @@ class AppConfigQueries:
                 current_version=config.android.currentVersion,
                 update_url=config.android.updateUrl,
                 store_url=config.android.storeUrl,
-                app_size=config.android.appSize
+                app_size=config.android.appSize,
+                apk_sha256=config.android.apkSha256
             ),
             ios=IosConfigType(
                 min_version=config.ios.minVersion,

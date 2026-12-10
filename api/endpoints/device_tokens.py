@@ -1,10 +1,11 @@
 """REST endpoints for device token registration (push notifications)."""
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from typing import Optional, Literal
 
 from repositories.device_token_repository import device_token_repo
 from utils.auth import require_admin_api_key
+from utils.rate_limit import limiter
 
 # Listar y borrar tokens es de ops: exige ADMIN_API_KEY, igual que
 # /api/error-logs. `/register` y `/unregister` siguen abiertos a proposito: son
@@ -52,7 +53,8 @@ class RegisterTokenResponse(BaseModel):
 
 
 @router.post("/register", response_model=RegisterTokenResponse)
-async def register_device_token(data: RegisterTokenRequest):
+@limiter.limit("20/minute")
+async def register_device_token(request: Request, data: RegisterTokenRequest):
     """
     Register a device token for push notifications.
     
@@ -93,7 +95,8 @@ async def register_device_token(data: RegisterTokenRequest):
 
 
 @router.delete("/unregister")
-async def unregister_device_token(token: str):
+@limiter.limit("20/minute")
+async def unregister_device_token(request: Request, token: str):
     """
     Unregister a device token (disable notifications for this device).
     

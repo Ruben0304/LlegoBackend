@@ -95,6 +95,9 @@ class Settings(BaseSettings):
         "https://llegoweb-production.up.railway.app/auth/callback"
     )
 
+    # Transición: true = /apple/callback añade además ?token=JWT (apps publicadas); false = solo ?code=.
+    apple_redirect_legacy_token: bool = False
+
     @property
     def web_auth_callback_url_list(self) -> list[str]:
         """Parse WEB_AUTH_CALLBACK_URLS (comma-separated) into a list."""
@@ -125,7 +128,8 @@ class Settings(BaseSettings):
     web_proxy_secret: str = ""
 
     # Environment
-    environment: str = "development"  # "development" or "production"
+    # Por defecto "production": /docs, /redoc, /openapi.json y GraphiQL solo con ENVIRONMENT=development.
+    environment: str = "production"  # "development" or "production"
 
     # Redis Configuration (for rate limiting)
     redis_url: str = "redis://localhost:6379"
@@ -181,6 +185,8 @@ class Settings(BaseSettings):
     trondealer_webhook_secret: str = ""
     # Optional comma-separated IP whitelist for TronDealer callback source IPs.
     trondealer_allowed_ips: str = ""
+    # Contrato de USDT (TRC20) en TRON: solo los depositos de este token cuentan como pago.
+    trondealer_usdt_contract: str = "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"
 
     # Service fee rate charged on every order (e.g. 0.10 = 10%)
     service_fee_rate: float = 0.10

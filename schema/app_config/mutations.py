@@ -1,4 +1,6 @@
 """GraphQL mutation resolvers for AppConfig entity."""
+import re
+
 import strawberry
 from typing import Optional
 from strawberry.types import Info
@@ -54,6 +56,8 @@ class AppConfigMutations:
                 android_updates["storeUrl"] = input.android.store_url
             if input.android.app_size is not None:
                 android_updates["appSize"] = input.android.app_size
+            if input.android.apk_sha256 is not None:
+                android_updates["apkSha256"] = normalize_apk_sha256(input.android.apk_sha256)
 
             if android_updates:
                 # Merge with current android config
@@ -114,7 +118,8 @@ class AppConfigMutations:
                 current_version=updated_config.android.currentVersion,
                 update_url=updated_config.android.updateUrl,
                 store_url=updated_config.android.storeUrl,
-                app_size=updated_config.android.appSize
+                app_size=updated_config.android.appSize,
+                apk_sha256=updated_config.android.apkSha256
             ),
             ios=IosConfigType(
                 min_version=updated_config.ios.minVersion,
@@ -166,6 +171,8 @@ class AppConfigMutations:
                 android_updates["storeUrl"] = input.android.store_url
             if input.android.app_size is not None:
                 android_updates["appSize"] = input.android.app_size
+            if input.android.apk_sha256 is not None:
+                android_updates["apkSha256"] = normalize_apk_sha256(input.android.apk_sha256)
 
             if android_updates:
                 # Merge with current android config
@@ -226,7 +233,8 @@ class AppConfigMutations:
                 current_version=updated_config.android.currentVersion,
                 update_url=updated_config.android.updateUrl,
                 store_url=updated_config.android.storeUrl,
-                app_size=updated_config.android.appSize
+                app_size=updated_config.android.appSize,
+                apk_sha256=updated_config.android.apkSha256
             ),
             ios=IosConfigType(
                 min_version=updated_config.ios.minVersion,
@@ -268,6 +276,16 @@ class AppConfigMutations:
         return courier_app_config_to_type(updated_config)
 
 
+def normalize_apk_sha256(value: str) -> Optional[str]:
+    """Checksum en minúsculas; vacío = sin checksum (None). Lanza si no son 64 hex."""
+    value = value.strip().lower()
+    if not value:
+        return None
+    if not re.fullmatch(r"[0-9a-f]{64}", value):
+        raise Exception("apkSha256 debe ser un SHA-256 de 64 caracteres hexadecimales")
+    return value
+
+
 def build_app_config_updates(current_config, input: UpdateAppConfigInput) -> dict:
     """`$set` parcial a partir del input: mezcla cada bloque (android, ios,
     maintenance) con lo guardado y solo incluye lo que llega."""
@@ -285,6 +303,8 @@ def build_app_config_updates(current_config, input: UpdateAppConfigInput) -> dic
             android_updates["storeUrl"] = input.android.store_url
         if input.android.app_size is not None:
             android_updates["appSize"] = input.android.app_size
+        if input.android.apk_sha256 is not None:
+            android_updates["apkSha256"] = normalize_apk_sha256(input.android.apk_sha256)
         if android_updates:
             updates["android"] = {**current_config.android.model_dump(), **android_updates}
 

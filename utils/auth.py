@@ -13,6 +13,7 @@ from jose import JWTError, jwt
 
 from core.config import settings
 from core.sandbox import is_sandbox, sandbox_jwt_secret
+from utils.token_version import sesion_vigente, version_actual
 
 # JWT configuration
 ALGORITHM = "HS256"
@@ -159,6 +160,12 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
         expire = datetime.utcnow() + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
 
     to_encode.update({"exp": expire})
+    if to_encode.get("user_id") and "tv" not in to_encode:
+        # Versión de sesión para poder revocar el token (utils/token_version.py); lectura
+        # fresca: la caché de otro worker podría llevar una versión vieja. Sin Mongo, sin `tv`.
+        tv = version_actual(to_encode["user_id"], fresca=True)
+        if tv is not None:
+            to_encode["tv"] = tv
     encoded_jwt = jwt.encode(to_encode, _get_jwt_secret(), algorithm=ALGORITHM)
     return encoded_jwt
 
@@ -254,7 +261,9 @@ def get_current_user_id_from_header(
         if scheme.lower() != "bearer":
             return None
         payload = decode_access_token(token)
-        return payload.get("user_id") if payload else None
+        if not payload or not sesion_vigente(payload):
+            return None
+        return payload.get("user_id")
     except Exception:
         return None
 
@@ -278,7 +287,7 @@ def require_admin_user_from_header(
     if scheme.lower() != "bearer":
         raise HTTPException(status_code=401, detail="No autorizado")
     payload = decode_access_token(token)
-    if not payload or not payload.get("user_id"):
+    if not payload or not payload.get("user_id") or not sesion_vigente(payload):
         raise HTTPException(status_code=401, detail="No autorizado")
     from utils.roles_vigentes import rol_vigente
 

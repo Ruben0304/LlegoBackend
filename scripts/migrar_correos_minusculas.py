@@ -11,6 +11,7 @@ Uso (MONGODB_URL del entorno; nunca una URL escrita aquí):
 """
 import argparse
 import asyncio
+import os
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -38,11 +39,11 @@ def planificar(usuarios):
 
 
 async def main(aplicar: bool) -> None:
-    from clients.mongodb_client import close_mongo_connection, connect_to_mongo, get_database
+    from motor.motor_asyncio import AsyncIOMotorClient
 
-    await connect_to_mongo()
+    client = AsyncIOMotorClient(os.environ["MONGODB_URL"], serverSelectionTimeoutMS=5000)
     try:
-        users = get_database()["users"]
+        users = client[os.environ.get("MONGODB_DATABASE", "llego")]["users"]
         usuarios = await users.find({"email": {"$type": "string"}}, {"email": 1}).to_list(None)
         cambios, choques = planificar(usuarios)
 
@@ -55,11 +56,16 @@ async def main(aplicar: bool) -> None:
         if not aplicar:
             print("\nSolo informe. Repite con --aplicar para cambiarlos.")
             return
+        originales = {u["_id"]: u["email"] for u in usuarios}
+        actualizadas = 0
         for _id, correo in cambios:
-            await users.update_one({"_id": _id}, {"$set": {"email": correo}})
-        print(f"\nActualizadas: {len(cambios)}")
+            resultado = await users.update_one(
+                {"_id": _id, "email": originales[_id]}, {"$set": {"email": correo}}
+            )
+            actualizadas += resultado.modified_count
+        print(f"\nActualizadas: {actualizadas}; cambiadas concurrentemente: {len(cambios) - actualizadas}")
     finally:
-        await close_mongo_connection()
+        client.close()
 
 
 if __name__ == "__main__":

@@ -152,8 +152,8 @@ class BranchType:
     priceIndex: Optional[float] = None   # ~1.0 market; >1 pricier, <1 cheaper
     priceConfidence: Optional[int] = None
     createdAt: datetime
-    wallet: WalletBalanceType
-    walletStatus: str = "active"
+    wallet: WalletBalanceType = strawberry.field(deprecation_reason="La wallet se eliminó; el campo se retirará cuando ninguna app lo use.")
+    walletStatus: str = strawberry.field(default="active", deprecation_reason="La wallet se eliminó; el campo se retirará cuando ninguna app lo use.")
 
     @strawberry.field(description="Public URL for the branch avatar")
     def avatar_url(self) -> Optional[str]:
@@ -284,8 +284,8 @@ class NearbyBranchType:
     forceReverify: bool = False
     createdAt: datetime
     distance_m: float
-    wallet: WalletBalanceType
-    walletStatus: str = "active"
+    wallet: WalletBalanceType = strawberry.field(deprecation_reason="La wallet se eliminó; el campo se retirará cuando ninguna app lo use.")
+    walletStatus: str = strawberry.field(default="active", deprecation_reason="La wallet se eliminó; el campo se retirará cuando ninguna app lo use.")
     # Price positioning within its niche (recomputed nightly).
     priceTier: Optional[str] = None
     priceIndex: Optional[float] = None
@@ -421,8 +421,8 @@ class ScoredBranchType:
     createdAt: datetime
     score: float
     distance_m: Optional[float] = None
-    wallet: WalletBalanceType
-    walletStatus: str = "active"
+    wallet: WalletBalanceType = strawberry.field(deprecation_reason="La wallet se eliminó; el campo se retirará cuando ninguna app lo use.")
+    walletStatus: str = strawberry.field(default="active", deprecation_reason="La wallet se eliminó; el campo se retirará cuando ninguna app lo use.")
     # Price positioning within its niche (recomputed nightly).
     priceTier: Optional[str] = None
     priceIndex: Optional[float] = None

@@ -1,4 +1,5 @@
 """Tutorial repository for database operations."""
+import re
 from typing import List, Optional, Dict, Any
 from bson import ObjectId
 from datetime import datetime
@@ -62,9 +63,9 @@ class TutorialRepository:
         cursor = db[self.collection_name].find({
             "isActive": True,
             "$or": [
-                {"title": {"$regex": query, "$options": "i"}},
-                {"description": {"$regex": query, "$options": "i"}},
-                {"tags": {"$regex": query, "$options": "i"}}
+                {"title": {"$regex": re.escape(query), "$options": "i"}},
+                {"description": {"$regex": re.escape(query), "$options": "i"}},
+                {"tags": {"$regex": re.escape(query), "$options": "i"}}
             ]
         }).sort("order", 1)
         tutorials = await cursor.to_list(length=None)

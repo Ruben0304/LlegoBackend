@@ -47,8 +47,10 @@ async def connect_to_mongo():
         await _create_branch_indexes()
         await _create_partner_request_indexes()
         await _create_platform_banner_indexes()
-        await _create_wallet_indexes()
         await _create_shortcut_transfer_indexes()
+        await _create_cash_settlement_indexes()
+        await _create_payment_attempt_indexes()
+        await _create_auth_code_indexes()
 
 
         await _create_branch_menu_indexes()
@@ -243,6 +245,11 @@ async def _create_user_indexes():
     except Exception as e:
         print(f"⚠ Could not create user indexes: {e}")
 
+    await database["users"].create_index(
+        [("email", 1)], name="idx_users_email_case_insensitive",
+        collation={"locale": "en", "strength": 2},
+    )
+
     # Aparte: si en la base hay correos repetidos (sin distinguir mayúsculas) el índice no se
     # puede crear. Se avisa y el resto arranca; se crea en el primer arranque tras ejecutar
     # scripts/migrar_correos_minusculas.py --aplicar y resolver los choques que liste.
@@ -401,24 +408,25 @@ async def _create_branch_delivery_request_indexes():
 async def _create_crypto_payment_indexes():
     """Create indexes for QvaPay, TronDealer and PendingPayout collections."""
     try:
-        # qvapay_invoices — transactionUuid is the idempotency key
-        qvapay_col = database["qvapay_invoices"]
-        await qvapay_col.create_index(
-            "transactionUuid",
-            unique=True,
-            name="idx_qvapay_transaction_uuid_unique",
-            background=True,
-        )
-        await qvapay_col.create_index(
-            "orderId",
-            name="idx_qvapay_order_id",
-            background=True,
-        )
-        await qvapay_col.create_index(
-            [("status", 1), ("createdAt", 1)],
-            name="idx_qvapay_status_created",
-            background=True,
-        )
+        # DESACTIVADO-QVAPAY: desactivado a propósito (ver «DESACTIVADO-QVAPAY» para reactivarlo)
+        # # qvapay_invoices — transactionUuid is the idempotency key
+        # qvapay_col = database["qvapay_invoices"]
+        # await qvapay_col.create_index(
+        #     "transactionUuid",
+        #     unique=True,
+        #     name="idx_qvapay_transaction_uuid_unique",
+        #     background=True,
+        # )
+        # await qvapay_col.create_index(
+        #     "orderId",
+        #     name="idx_qvapay_order_id",
+        #     background=True,
+        # )
+        # await qvapay_col.create_index(
+        #     [("status", 1), ("createdAt", 1)],
+        #     name="idx_qvapay_status_created",
+        #     background=True,
+        # )
 
         # trondealer_wallets — address is the webhook routing key
         td_col = database["trondealer_wallets"]
@@ -744,14 +752,51 @@ async def _create_shortcut_transfer_indexes():
         print(f"⚠ Could not create unique shortcut transfer index: {e}")
 
 
-async def _create_wallet_indexes():
-    """Un cobro externo (p. ej. un PaymentIntent de Stripe) se acredita una sola vez."""
+async def _create_cash_settlement_indexes():
+    """Una sola liquidación de efectivo por pedido (los reintentos de entrega no duplican)."""
     try:
-        await database["wallet_transactions"].create_index(
-            "externalReference",
-            name="idx_wallet_tx_external_ref",
-            unique=True,
-            partialFilterExpression={"externalReference": {"$type": "string"}},
+        await database["cash_settlements"].create_index(
+            "orderId", name="idx_cash_settlement_order_unique", unique=True
         )
     except Exception as e:
-        print(f"⚠ Could not create wallet indexes: {e}")
+        print(f"⚠ Could not create unique cash settlement index: {e}")
+
+
+async def _create_payment_attempt_indexes():
+    """Un solo intento de pago activo por pedido.
+
+    Es la reserva real: se inserta el intento antes de hablar con el proveedor
+    externo y el índice rechaza (DuplicateKeyError) cualquier segundo intento
+    activo del mismo pedido. partialFilterExpression con $in exige MongoDB 6+.
+    """
+    from repositories.payments_attempt_repository import (
+        ACTIVE_ATTEMPT_STATUSES,
+        ACTIVE_ATTEMPT_UNIQUE_INDEX,
+    )
+
+    try:
+        await database["payment_attempts"].create_index(
+            "orderId",
+            unique=True,
+            name=ACTIVE_ATTEMPT_UNIQUE_INDEX,
+            partialFilterExpression={
+                "status": {"$in": sorted(ACTIVE_ATTEMPT_STATUSES)}
+            },
+            background=True,
+        )
+        print("✓ Payment attempt active-unique index created/verified")
+    except Exception as e:
+        # Índice ya existente con otra definición, MongoDB < 6 o pedidos con
+        # varios intentos activos heredados: se avisa, no se rompe el arranque.
+        print(f"⚠ Could not create payment attempt active-unique index: {e}")
+
+
+async def _create_auth_code_indexes():
+    """Los códigos de login con Apple (auth_codes) se borran solos al llegar a expiresAt."""
+    try:
+        await database["auth_codes"].create_index(
+            "expiresAt", expireAfterSeconds=0, name="idx_auth_code_ttl"
+        )
+        print("✓ Auth code TTL index created/verified")
+    except Exception as e:
+        print(f"⚠ Could not create auth code TTL index: {e}")

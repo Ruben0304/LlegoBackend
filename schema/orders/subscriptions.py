@@ -23,7 +23,10 @@ from services.courier_presence import (
     fetch_courier_presence_snapshot_sync as _redis_fetch_courier_presence_snapshot_sync,
 )
 from services.orders_service import order_service
+from repositories import users_repo
+from utils.subscription_guard import SubscriptionRevalidator
 from bson import ObjectId
+from datetime import datetime, timezone
 
 logger = logging.getLogger(__name__)
 
@@ -145,6 +148,58 @@ async def _require_branch_subscription_access(info: Info, jwt: Optional[str], br
 
 
 # ---------------------------------------------------------------------------
+# Revalidacion mientras el stream esta abierto (utils/subscription_guard.py)
+#
+# El rol del JWT y el acceso a la sucursal se comprobaron al abrir. Cada
+# SubscriptionRevalidator vuelve a comprobarlos contra Mongo (rol vigente, no el
+# del token) y corta el stream si ya no hay acceso.
+# ---------------------------------------------------------------------------
+
+
+async def _fresh_user_role(user_id: str) -> Optional[str]:
+    """Rol vigente en Mongo. Lanza si el usuario ya no existe o su borrado venció."""
+    user = await users_repo.get_by_id(user_id)
+    if user is None:
+        raise Exception("No autorizado")
+    deletion_at = getattr(user, "scheduledDeletionAt", None)
+    if deletion_at is not None:
+        if deletion_at.tzinfo is None:
+            deletion_at = deletion_at.replace(tzinfo=timezone.utc)
+        if deletion_at <= datetime.now(timezone.utc):
+            raise Exception("No autorizado")
+    return user.role
+
+
+def _staff_revalidator(user_id: str) -> SubscriptionRevalidator:
+    async def check() -> None:
+        if await _fresh_user_role(user_id) not in PLATFORM_STAFF_ROLES:
+            raise Exception("Acceso denegado")
+
+    return SubscriptionRevalidator(check)
+
+
+def _branch_revalidator(user_id: str, branch_id: str) -> SubscriptionRevalidator:
+    async def check() -> None:
+        if await _fresh_user_role(user_id) in PLATFORM_STAFF_ROLES:
+            return
+        has_access, error_message = await access_checker.check_branch_access(user_id, branch_id)
+        if not has_access:
+            raise Exception(error_message or "No autorizado")
+
+    return SubscriptionRevalidator(check)
+
+
+def _order_revalidator(user_id: str, order_id: str) -> SubscriptionRevalidator:
+    async def check() -> None:
+        role = await _fresh_user_role(user_id)
+        order = await orders_repo.get_by_id(order_id)
+        if not order or not await order_service.user_can_access_order(order, user_id, role):
+            raise Exception("No autorizado")
+
+    return SubscriptionRevalidator(check)
+
+
+# ---------------------------------------------------------------------------
 # Denegar sin provocar bucles de reconexion
 #
 # LlegoBusiness (version actual) abre newBranchOrder, branchOrderUpdated y
@@ -216,16 +271,18 @@ class OrderSubscription:
         """
         # Ubicacion de TODOS los mensajeros: solo staff de plataforma, igual
         # que la query adminCouriersPresence. Antes bastaba cualquier JWT.
-        _, user_role = _authenticate_subscription(info, jwt)
+        user_id, user_role = _authenticate_subscription(info, jwt)
         if user_role not in PLATFORM_STAFF_ROLES:
             raise Exception(
                 f"Acceso denegado. Se requiere rol: {', '.join(PLATFORM_STAFF_ROLES)}"
             )
+        guard = _staff_revalidator(user_id)
 
         # Guard interval
         effective_interval = max(0.5, float(intervalSeconds or 2.0))
 
         while True:
+            await guard.tick()
             snapshot = await asyncio.to_thread(_redis_fetch_courier_presence_snapshot_sync)
             snapshot = await _enrich_courier_snapshot(snapshot)
             yield snapshot
@@ -237,10 +294,11 @@ class OrderSubscription:
     ) -> AsyncGenerator[OrderType, None]:
         """Subscribe to order updates."""
         await _guard_order_subscription("orderUpdated", info, jwt, orderId)
+        guard = _order_revalidator(_authenticate_subscription(info, jwt)[0], orderId)
         queue = await order_pubsub.subscribe(f"order:{orderId}")
         try:
             while True:
-                order = await queue.get()
+                order = await guard.get(queue)
                 yield order_to_type(order)
         finally:
             await order_pubsub.unsubscribe(f"order:{orderId}", queue)
@@ -254,10 +312,11 @@ class OrderSubscription:
     ) -> AsyncGenerator[DeliveryLocationUpdateType, None]:
         """Subscribe to delivery location updates."""
         await _guard_order_subscription("deliveryLocationUpdated", info, jwt, orderId)
+        guard = _order_revalidator(_authenticate_subscription(info, jwt)[0], orderId)
         queue = await order_pubsub.subscribe(f"delivery_location:{orderId}")
         try:
             while True:
-                update = await queue.get()
+                update = await guard.get(queue)
                 yield DeliveryLocationUpdateType(
                     orderId=update["orderId"],
                     location=CoordinatesType(
@@ -282,10 +341,11 @@ class OrderSubscription:
     ) -> AsyncGenerator[OrderType, None]:
         """Subscribe to new orders for a branch."""
         await _guard_branch_subscription("newBranchOrder", info, jwt, branchId)
+        guard = _branch_revalidator(_authenticate_subscription(info, jwt)[0], branchId)
         queue = await order_pubsub.subscribe(f"branch:{branchId}")
         try:
             while True:
-                order = await queue.get()
+                order = await guard.get(queue)
                 yield order_to_type(order)
         finally:
             await order_pubsub.unsubscribe(f"branch:{branchId}", queue)
@@ -301,10 +361,11 @@ class OrderSubscription:
     ) -> AsyncGenerator[OrderType, None]:
         """Subscribe to order updates for a branch."""
         await _guard_branch_subscription("branchOrderUpdated", info, jwt, branchId)
+        guard = _branch_revalidator(_authenticate_subscription(info, jwt)[0], branchId)
         queue = await order_pubsub.subscribe(f"branch_updates:{branchId}")
         try:
             while True:
-                order = await queue.get()
+                order = await guard.get(queue)
                 yield order_to_type(order)
         finally:
             await order_pubsub.unsubscribe(f"branch_updates:{branchId}", queue)
@@ -361,6 +422,7 @@ class OrderSubscription:
 
             # Subscribe to tracking channel
             queue = await order_pubsub.subscribe(f"order_tracking:{orderId}")
+            guard = _order_revalidator(user_id, orderId)
 
             # Send initial state immediately. El acceso ya se verifico arriba con
             # user_can_access_order (que ademas admite staff de plataforma), por
@@ -398,6 +460,8 @@ class OrderSubscription:
                 keepalive_interval = 30  # seconds
 
                 while True:
+                    # El keepalive (30 s) fuerza una vuelta como minimo cada 30 s
+                    await guard.tick()
                     try:
                         # Wait for update with timeout for keepalive
                         timeout = keepalive_interval - (asyncio.get_event_loop().time() - last_update_time)

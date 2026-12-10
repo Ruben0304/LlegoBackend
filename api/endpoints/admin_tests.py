@@ -21,6 +21,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
 from utils.auth import decode_access_token
+from utils.token_version import sesion_vigente
 
 PROJECT_ROOT = str(Path(__file__).parent.parent.parent)
 
@@ -285,7 +286,7 @@ def _require_admin(authorization: Optional[str] = Header(None)) -> None:
     if scheme.lower() != "bearer":
         raise HTTPException(status_code=401, detail="Se requiere esquema Bearer.")
     payload = decode_access_token(token)
-    if not payload:
+    if not payload or not sesion_vigente(payload):
         raise HTTPException(status_code=401, detail="Token inválido o expirado.")
     from utils.roles_vigentes import rol_vigente
 

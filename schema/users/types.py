@@ -45,8 +45,8 @@ class UserType:
     authProvider: str
     providerUserId: Optional[str]
     applePrivateEmail: Optional[str]
-    wallet: WalletBalanceType
-    walletStatus: str = "active"
+    wallet: WalletBalanceType = strawberry.field(deprecation_reason="La wallet se eliminó; el campo se retirará cuando ninguna app lo use.")
+    walletStatus: str = strawberry.field(default="active", deprecation_reason="La wallet se eliminó; el campo se retirará cuando ninguna app lo use.")
     isPro: bool = False
     location: Optional[JSON] = (
         None  # GeoJSON: {"type": "Point", "coordinates": [lon, lat]}
@@ -131,7 +131,7 @@ class AdminUserRowType:
     createdAt: Optional[datetime] = None
     lastSeenAt: Optional[datetime] = None
     authProvider: str = "local"
-    walletStatus: str = "active"
+    walletStatus: str = strawberry.field(default="active", deprecation_reason="La wallet se eliminó; el campo se retirará cuando ninguna app lo use.")
     deliveredOrdersCount: int = 0
     scheduledDeletionAt: Optional[datetime] = None
     # Which apps this user belongs to — the same joins the metrics use.

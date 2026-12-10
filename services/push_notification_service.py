@@ -206,9 +206,9 @@ class PushNotificationService:
 
         return self._apns_token
 
-    def _get_apns_url(self) -> str:
+    def _get_apns_url(self, environment: Optional[str] = None) -> str:
         """Get APNs URL based on configuration."""
-        if settings.apns_use_sandbox:
+        if environment == "sandbox" or (environment is None and settings.apns_use_sandbox):
             return self.APNS_SANDBOX
         return self.APNS_PRODUCTION
 
@@ -220,6 +220,7 @@ class PushNotificationService:
         data: Optional[Dict[str, Any]] = None,
         platform: str = "IOS",
         bundle_id: Optional[str] = None,
+        environment: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Send push notification to multiple devices.
@@ -241,7 +242,7 @@ class PushNotificationService:
         logger.info(f"Sending push to {len(tokens)} {platform} devices: {title}")
 
         if platform == "IOS":
-            return await self._send_apns(tokens, title, body, data, bundle_id)
+            return await self._send_apns(tokens, title, body, data, bundle_id, environment)
         elif platform == "ANDROID":
             return await self._send_fcm(tokens, title, body, data)
         else:
@@ -255,6 +256,7 @@ class PushNotificationService:
         body: str,
         data: Optional[Dict[str, Any]] = None,
         bundle_id: Optional[str] = None,
+        environment: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Send push notification via Apple Push Notification service (APNs)."""
         if not self.apns_configured:
@@ -283,7 +285,7 @@ class PushNotificationService:
         if data:
             payload["data"] = _normalize_push_payload(data)
 
-        apns_url = self._get_apns_url()
+        apns_url = self._get_apns_url(environment)
         jwt_token = self._get_apns_token()
 
         # Use provided bundle_id or default
@@ -300,8 +302,7 @@ class PushNotificationService:
             "apns-priority": "10",
         }
 
-        environment = "SANDBOX" if settings.apns_use_sandbox else "PRODUCTION"
-        logger.info(f"📤 Sending to APNs ({environment}): {apns_url}, topic: {topic}")
+        logger.info(f"📤 Sending to APNs: {apns_url}, topic: {topic}")
 
         async with httpx.AsyncClient(http2=True, timeout=30.0) as client:
             for token in tokens:

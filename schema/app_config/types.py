@@ -12,6 +12,10 @@ class AndroidConfigType:
     update_url: str = strawberry.field(name="updateUrl", description="URL to download the update")
     store_url: str = strawberry.field(name="storeUrl", description="Google Play Store URL")
     app_size: str = strawberry.field(name="appSize", description="App size (e.g., '25 MB')")
+    apk_sha256: Optional[str] = strawberry.field(
+        name="apkSha256", default=None,
+        description="SHA-256 (64 hex minúsculas) del APK de updateUrl; null = sin checksum"
+    )
 
 
 @strawberry.type
@@ -74,7 +78,8 @@ def courier_app_config_to_type(config) -> CourierAppConfigType:
             current_version=config.android.currentVersion,
             update_url=config.android.updateUrl,
             store_url=config.android.storeUrl,
-            app_size=config.android.appSize
+            app_size=config.android.appSize,
+            apk_sha256=config.android.apkSha256
         ),
         ios=IosConfigType(
             min_version=config.ios.minVersion,

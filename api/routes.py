@@ -24,9 +24,9 @@ from .endpoints.kyc import router as kyc_router
 from .endpoints.legal import router as legal_router
 from .endpoints.product_detection import router as product_detection_router
 from .endpoints.push_notifications import router as push_notifications_router
-from .endpoints.qvapay_webhooks import router as qvapay_webhooks_router
+# DESACTIVADO-QVAPAY: from .endpoints.qvapay_webhooks import router as qvapay_webhooks_router
 from .endpoints.shortcuts import router as shortcuts_router
-from .endpoints.stripe_payments import router as stripe_router
+# DESACTIVADO-STRIPE: from .endpoints.stripe_payments import router as stripe_router
 from .endpoints.trondealer_webhooks import router as trondealer_webhooks_router
 from .endpoints.uploads import router as uploads_router
 from .endpoints.users import router as users_router
@@ -39,10 +39,10 @@ router.include_router(kyc_router)
 router.include_router(device_tokens_router)
 router.include_router(push_notifications_router)
 router.include_router(users_router)
-router.include_router(stripe_router)
+# DESACTIVADO-STRIPE: router.include_router(stripe_router)
 router.include_router(product_detection_router)
 router.include_router(shortcuts_router)
-router.include_router(qvapay_webhooks_router)
+# DESACTIVADO-QVAPAY: router.include_router(qvapay_webhooks_router)
 router.include_router(trondealer_webhooks_router)
 router.include_router(admin_payouts_router)
 router.include_router(admin_tests_router)

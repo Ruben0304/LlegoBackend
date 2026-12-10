@@ -74,7 +74,7 @@ class DeviceToken(BaseModel):
     appVersion: Optional[str] = None
     osVersion: Optional[str] = None
     bundleId: Optional[str] = None  # Bundle ID of the app
-    environment: str = "sandbox"  # "sandbox" or "production"
+    environment: Optional[str] = None  # "sandbox" or "production"
     isActive: bool = True
     createdAt: datetime
     updatedAt: datetime

@@ -1,4 +1,5 @@
 """Error log repository for database operations."""
+import re
 from typing import List, Optional, Dict, Any
 from datetime import datetime, timedelta
 from bson import ObjectId
@@ -109,9 +110,9 @@ class ErrorLogRepository:
 
         if search:
             query["$or"] = [
-                {"error_type": {"$regex": search, "$options": "i"}},
-                {"error_message": {"$regex": search, "$options": "i"}},
-                {"endpoint": {"$regex": search, "$options": "i"}}
+                {"error_type": {"$regex": re.escape(search), "$options": "i"}},
+                {"error_message": {"$regex": re.escape(search), "$options": "i"}},
+                {"endpoint": {"$regex": re.escape(search), "$options": "i"}}
             ]
 
         total = await db[self.collection_name].count_documents(query)

@@ -15,7 +15,8 @@ from .inputs import (
     UpdateSavedAddressInput,
 )
 from repositories import users_repo, branches_repo, businesses_repo
-from utils.graphql_auth import apply_optional_jwt, require_role
+from services.account_deletion_worker import user_has_active_orders
+from utils.graphql_auth import apply_optional_jwt
 from utils.s3 import clave_en_carpeta, delete_file
 
 
@@ -242,6 +243,12 @@ class UserMutation:
         if not user:
             raise Exception("Usuario no encontrado")
 
+        if await user_has_active_orders(user_id):
+            raise Exception(
+                "No puedes eliminar tu cuenta mientras tengas pedidos en curso "
+                "(como cliente, mensajero o en tus negocios). Espera a que se completen."
+            )
+
         scheduled_at = datetime.now(timezone.utc) + timedelta(days=30)
         updated_user = await users_repo.update(user_id, {"scheduledDeletionAt": scheduled_at})
         if not updated_user:
@@ -446,29 +453,3 @@ class UserMutation:
 
         return _user_to_type(updated_user)
 
-    @strawberry.mutation(description="Cambiar estado de wallet de un usuario (admin/manager)")
-    async def admin_set_user_wallet_status(
-        self,
-        info: Info,
-        user_id: str,
-        status: str,
-        jwt: str,
-    ) -> UserType:
-        """
-        Set a user's walletStatus. Valid values: 'active', 'frozen', 'closed'.
-        'frozen' effectively bans the user from transacting. Requires admin or manager role.
-        """
-        require_role(jwt, info, ["admin", "manager"])
-        valid_statuses = {"active", "frozen", "closed"}
-        if status not in valid_statuses:
-            raise Exception(f"Estado inválido. Debe ser uno de: {', '.join(valid_statuses)}")
-
-        user = await users_repo.get_by_id(user_id)
-        if not user:
-            raise Exception("Usuario no encontrado")
-
-        updated_user = await users_repo.update(user_id, {"walletStatus": status})
-        if not updated_user:
-            raise Exception("Error al actualizar el estado del usuario")
-
-        return _user_to_type(updated_user)

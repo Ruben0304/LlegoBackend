@@ -7,6 +7,7 @@ from .app_config_repository import (
     BusinessAppConfigRepository,
     CourierAppConfigRepository,
 )
+from .auth_code_repository import AuthCodeRepository, auth_code_repo
 from .auth_repository import AuthRepository
 from .branch_invitation_repository import (
     BranchInvitationRepository,
@@ -49,7 +50,7 @@ from .product_category_repository import ProductCategoryRepository
 from .product_repository import ProductRepository
 from .promo_request_repository import PromoRequestRepository
 from .promotional_video_repository import PromotionalVideoRepository
-from .qvapay_repository import QvaPayRepository, qvapay_invoices_repo
+# DESACTIVADO-QVAPAY: from .qvapay_repository import QvaPayRepository, qvapay_invoices_repo
 from .searches_repository import SearchesRepository
 from .showcase_repository import ShowcaseRepository, showcases_repo
 from .store_location_repository import StoreLocationRepository, store_locations_repo
@@ -60,7 +61,6 @@ from .tutorial_repository import TutorialRepository
 from .user_repository import UserRepository
 from .variant_list_repository import VariantListRepository, variant_lists_repo
 from .vehicle_repository import VehicleRepository, vehicles_repo
-from .wallet_repository import WalletTransactionRepository
 
 # Repository instances
 users_repo = UserRepository()
@@ -72,7 +72,6 @@ product_categories_repo = ProductCategoryRepository()
 auth_repo = AuthRepository()
 payments_repo = PaymentRepository()
 payment_methods_repo = PaymentMethodRepository()
-wallet_transactions_repo = WalletTransactionRepository()
 app_config_repo = AppConfigRepository()
 business_app_config_repo = BusinessAppConfigRepository()
 courier_app_config_repo = CourierAppConfigRepository()
@@ -101,6 +100,7 @@ from .shortcut_transfer_repository import (
     ShortcutTransferRepository,
     shortcut_transfers_repo,
 )
+from .cash_settlement_repository import CashSettlementRepository, cash_settlements_repo
 
 __all__ = [
     "UserRepository",
@@ -115,7 +115,6 @@ __all__ = [
     "StoreLocationRepository",
     "BusinessTypeRepository",
     "DeviceTokenRepository",
-    "WalletTransactionRepository",
     "BranchInvitationRepository",
     "BusinessAccessRepository",
     "AppConfigRepository",
@@ -127,6 +126,8 @@ __all__ = [
     "categories_repo",
     "product_categories_repo",
     "auth_repo",
+    "AuthCodeRepository",
+    "auth_code_repo",
     "payments_repo",
     "payment_methods_repo",
     "store_locations_repo",
@@ -134,7 +135,6 @@ __all__ = [
     "device_token_repo",
     "ErrorLogRepository",
     "error_log_repo",
-    "wallet_transactions_repo",
     "branch_invitations_repo",
     "business_access_repo",
     "app_config_repo",
@@ -179,12 +179,14 @@ __all__ = [
     "platform_repo",
     "ShortcutTransferRepository",
     "shortcut_transfers_repo",
+    "CashSettlementRepository",
+    "cash_settlements_repo",
     "ComboRepository",
     "combos_repo",
     "VariantListRepository",
     "variant_lists_repo",
-    "QvaPayRepository",
-    "qvapay_invoices_repo",
+    # DESACTIVADO-QVAPAY: "QvaPayRepository",
+    # DESACTIVADO-QVAPAY: "qvapay_invoices_repo",
     "TronDealerRepository",
     "trondealer_wallets_repo",
     "PayoutRepository",

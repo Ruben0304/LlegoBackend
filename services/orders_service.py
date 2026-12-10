@@ -1,6 +1,7 @@
 """Order service with business logic."""
 
 import asyncio
+import json
 import logging
 import re
 import unicodedata
@@ -10,6 +11,8 @@ from typing import Any, Dict, List, Optional
 from zoneinfo import ZoneInfo
 
 from bson import ObjectId
+from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
 
 from core.config import settings
 from domain.orders import (
@@ -42,6 +45,7 @@ from repositories.orders_repository import (
     OrderLocationRepository,
     OrderRepository,
 )
+from repositories.cash_settlement_repository import cash_settlements_repo
 from repositories.payments_attempt_repository import payment_attempts_repo
 from services.access_checker import access_checker
 from services.branch_hours import (
@@ -67,6 +71,8 @@ from services.orders_utils import (
     haversine_distance,
     scheduled_preparation_floor,
 )
+from services.payments.enabled_methods import ENABLED_PAYMENT_METHOD_TYPES
+from utils import rate_limit
 from utils.currency import branch_accepts_currency, normalize_currency
 from utils.dinero import cargo_de_servicio, importe_linea, redondear, sumar, total_pedido
 
@@ -78,6 +84,10 @@ MAX_DELIVERY_CODE_ATTEMPTS = 5
 
 # Comentarios del pedido: antes se aceptaban 200 KB por comentario
 MAX_ORDER_COMMENT_CHARS = 1000
+
+# Tope de cantidades: antes se aceptaban 1.000.000.000 unidades (un pedido de $3.850.000.000)
+MAX_ITEM_QUANTITY = 50
+MAX_ORDER_QUANTITY = 200
 
 
 class OrderValidationError(ValueError):
@@ -651,6 +661,14 @@ class OrderService:
             return payment_method_raw, None, None
         raise ValueError("Método de pago no válido")
 
+    def _payment_method_enabled(self, code: str, doc: Optional[Any]) -> bool:
+        if doc is not None:
+            return str(doc.method or "").lower() in ENABLED_PAYMENT_METHOD_TYPES
+        # Código legado sin documento en la base: solo efectivo y transferencias.
+        return code.lower() in self.CASH_PAYMENT_METHODS | {
+            "transfer", "transferencia", "transfermovil", "banktransfer",
+        }
+
     def _resolve_order_currency(
         self, branch: Any, payment_method_currency: Optional[str]
     ) -> str:
@@ -938,6 +956,16 @@ class OrderService:
             discount_value_snapshot,
         )
 
+    @staticmethod
+    def _assert_order_quantity_limit(items: List[dict]) -> None:
+        """Suma de cantidades del pedido; el tope por ítem lo valida _build_order_item_snapshot."""
+        total = sum(int(i.get("quantity") or 0) for i in items)
+        if total > MAX_ORDER_QUANTITY:
+            raise OrderValidationError(
+                f"El pedido no puede pasar de {MAX_ORDER_QUANTITY} unidades en total",
+                code="QUANTITY_LIMIT_EXCEEDED",
+            )
+
     async def _build_order_item_snapshot(
         self,
         item: dict,
@@ -951,6 +979,11 @@ class OrderService:
         quantity = int(item.get("quantity") or 0)
         if quantity <= 0:
             raise ValueError("La cantidad de cada ítem debe ser mayor que 0")
+        if quantity > MAX_ITEM_QUANTITY:
+            raise OrderValidationError(
+                f"La cantidad por ítem no puede pasar de {MAX_ITEM_QUANTITY} unidades",
+                code="QUANTITY_LIMIT_EXCEEDED",
+            )
 
         if item_type == "product":
             product_id = item.get("itemId") or item.get("productId")
@@ -1106,6 +1139,14 @@ class OrderService:
             )
         is_pickup = requested_fulfillment == "PICKUP"
 
+        if promo_code and promo_code.strip():
+            # No existe sistema de códigos promocionales: ninguno puede aplicarse, y
+            # ignorarlo en silencio haría creer al cliente que tiene descuento.
+            raise OrderValidationError(
+                "El código promocional no existe o no se puede aplicar",
+                code="PROMO_CODE_INVALID",
+            )
+
         if is_pickup:
             if delivery_address is not None:
                 raise OrderValidationError(
@@ -1255,6 +1296,16 @@ class OrderService:
                     code="PAYMENT_METHOD_NOT_AVAILABLE",
                 )
 
+        # Un método "dormido" (wallet, stripe, qvapay...) no se puede cobrar: se rechaza aquí
+        # y no tras crear el pedido en pending_payment. Las tiendas demo siguen su camino.
+        if not getattr(branch, "isDemoStore", False) and not self._payment_method_enabled(
+            payment_method_code, payment_method_doc
+        ):
+            raise OrderValidationError(
+                "Este método de pago no está disponible por ahora",
+                code="PAYMENT_METHOD_NOT_AVAILABLE",
+            )
+
         order_currency = self._resolve_order_currency(branch, payment_method_currency)
         exchange_rate = self._resolve_exchange_rate(branch)
 
@@ -1272,6 +1323,7 @@ class OrderService:
                 )
 
         # 3. Validate and snapshot items in order currency
+        self._assert_order_quantity_limit(items)
         order_items: List[OrderItem] = []
         line_subtotals: List[float] = []
 
@@ -1351,11 +1403,6 @@ class OrderService:
 
         # Premium discount (example - 10% off)
         # TODO: Check if user has premium subscription
-
-        # Promo code discount
-        if promo_code:
-            # TODO: Validate promo code and apply discount
-            pass
 
         total_discounts = sumar(d.amount for d in discounts)
         service_charge = cargo_de_servicio(subtotal, settings.service_fee_rate)
@@ -1644,8 +1691,13 @@ class OrderService:
         expected_status: Optional[OrderStatus] = None,
         require_expired_deadline: bool = False,
         released_by_delivery_person_id: Optional[str] = None,
+        expected_delivery_person_id: Optional[str] = None,
     ) -> Order:
         """Update order status with validation.
+
+        `expected_delivery_person_id`: acciones de mensajero (recoger, entregar). La
+        escritura exige en el propio update que siga siendo el asignado; si lo
+        desasignaron o reasignaron tras leer el pedido, no pasa.
 
         `expected_status`: el llamador decidio en base a ese estado (p. ej. el
         worker de timeouts). Si el pedido ya cambio, no se escribe: antes el
@@ -1744,6 +1796,7 @@ class OrderService:
             extra_set_fields=extra_set_fields,
             expected_status=order.status,
             require_expired_deadline=require_expired_deadline,
+            expected_delivery_person_id=expected_delivery_person_id,
         )
 
         if not updated_order:
@@ -1807,6 +1860,40 @@ class OrderService:
                 exc,
             )
 
+    async def ensure_courier_holds_order(self, order_id: str, delivery_person_id: str) -> None:
+        """Valida de forma atomica (update condicional) que el mensajero sigue asignado
+        a un pedido activo; la usa updateDeliveryLocation antes de guardar la posicion."""
+        if not await self.orders_repo.courier_holds_order(order_id, str(delivery_person_id)):
+            raise OrderValidationError(
+                "El pedido no está activo o no está asignado", "ORDER_NOT_ACTIVE"
+            )
+
+    async def _release_courier_tracking(self, order_id: str, courier_id: str) -> None:
+        """Al quitarle el pedido a un mensajero: borra su posicion en vivo de ese pedido
+        (Redis) y su currentOrderId si aun apunta a el. Nunca lanza."""
+
+        def _clear_presence() -> None:
+            client = rate_limit.redis_client
+            if client is None:
+                return
+            # Misma clave que schema/orders/mutations.py:_redis_key_courier_location.
+            key = f"presence:courier:{courier_id}:loc"
+            raw = client.get(key)
+            # Solo si la posicion es de este pedido (el mensajero puede estar ya en otro)
+            if raw and json.loads(raw).get("orderId") == order_id:
+                client.delete(key)
+
+        try:
+            await self.delivery_repo.clear_current_order(courier_id, order_id)
+            await asyncio.to_thread(_clear_presence)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "No se pudo limpiar el tracking del chofer %s en el pedido %s: %s",
+                courier_id,
+                order_id,
+                exc,
+            )
+
     async def _notify_courier_unassigned(
         self, before: Order, updated: Order, reason: str
     ) -> None:
@@ -1815,6 +1902,7 @@ class OrderService:
         seguiría yendo a recoger un pedido que ya no es suyo. Nunca lanza."""
         if not before.deliveryPersonId or updated.deliveryPersonId:
             return
+        await self._release_courier_tracking(str(updated.id), str(before.deliveryPersonId))
         try:
             from services.courier_push import notify_courier_unassigned
 
@@ -1861,7 +1949,7 @@ class OrderService:
         # pedido) y el plazo nuevo de la cuenta atras.
         await self._publish_branch_order_event(updated)
 
-    async def mark_order_paid(self, order_id: str, attempt_id: str) -> Optional[Order]:
+    async def mark_order_paid(self, order_id: str, attempt_id: str, *, session=None, notify=True) -> Optional[Order]:
         """Registra un pago completado y, si el pedido lo estaba esperando, lo pasa
         a ACCEPTED con un plazo nuevo para que el negocio empiece a preparar.
 
@@ -1871,7 +1959,8 @@ class OrderService:
         now = datetime.utcnow()
         # scheduledFor no cambia nunca tras crear el pedido: se lee antes para
         # que el plazo de ACCEPTED respete la hora de un pedido programado.
-        current = await self.orders_repo.get_by_id(order_id)
+        options = {"session": session} if session is not None else {}
+        current = await self.orders_repo.get_by_id(order_id, **options)
         scheduled_for = getattr(current, "scheduledFor", None) if current else None
         paid_order = await self.orders_repo.mark_paid(
             order_id,
@@ -1887,14 +1976,15 @@ class OrderService:
             deadline_at=self._next_deadline_for_status(
                 OrderStatus.ACCEPTED, now, scheduled_for
             ),
+            **options,
         )
         if paid_order:
-            await self._emit_tracking_event(paid_order)
-            # El chofer asignado sabe que ya puede contar con el pedido.
-            await self._notify_couriers(current, paid_order, OrderActor.SYSTEM)
+            if notify:
+                await self._emit_tracking_event(paid_order)
+                await self._notify_couriers(current, paid_order, OrderActor.SYSTEM)
             return paid_order
 
-        order = await self.orders_repo.get_by_id(order_id)
+        order = await self.orders_repo.get_by_id(order_id, **options)
         if not order:
             return None
 
@@ -1910,8 +2000,9 @@ class OrderService:
             order.status == OrderStatus.ACCEPTED
             and order.paymentStatus != PaymentStatus.COMPLETED
         ):
-            recorded = await self.orders_repo.record_payment(order_id, attempt_id)
-            await self._publish_branch_order_event(recorded)
+            recorded = await self.orders_repo.record_payment(order_id, attempt_id, **options)
+            if notify:
+                await self._publish_branch_order_event(recorded)
             return recorded
 
         recorded = await self.orders_repo.record_payment(
@@ -1927,8 +2018,10 @@ class OrderService:
                 message="Se recibio un pago fuera de tiempo. Soporte revisara el caso",
                 actor=OrderActor.SYSTEM,
             ),
+            **options,
         )
-        await self._publish_branch_order_event(recorded)
+        if notify:
+            await self._publish_branch_order_event(recorded)
         return recorded
 
     async def accept_order(
@@ -2092,6 +2185,7 @@ class OrderService:
         order_currency = self._normalize_currency(order.currency, fallback="USD")
 
         # Build new items list with snapshots
+        self._assert_order_quantity_limit(new_items)
         modified_items: List[OrderItem] = []
         line_subtotals: List[float] = []
 
@@ -2240,6 +2334,7 @@ class OrderService:
         total_value: Optional[float] = None
 
         if new_items is not None:
+            self._assert_order_quantity_limit(new_items)
             rebuilt_items: List[OrderItem] = []
             line_subtotals: List[float] = []
             for item in new_items:
@@ -2493,9 +2588,12 @@ class OrderService:
         if payment_reason:
             raise ValueError(f"No puedes soltar este pedido: {payment_reason}")
 
-        cleared_order = await self.orders_repo.clear_delivery_person(order_id)
+        cleared_order = await self.orders_repo.clear_delivery_person(
+            order_id, expected_delivery_person_id=str(delivery_person.id)
+        )
         if not cleared_order:
             raise ValueError("No se pudo liberar el pedido")
+        await self._release_courier_tracking(order_id, str(delivery_person.id))
 
         return await self.update_status(
             order_id,
@@ -2539,17 +2637,22 @@ class OrderService:
             }:
                 raise ValueError("Ya tienes otro pedido en curso")
 
-        if not delivery_person.currentOrderId or not self._ids_equal(
+        needs_assign = not delivery_person.currentOrderId or not self._ids_equal(
             delivery_person.currentOrderId, order_id
-        ):
-            await self.delivery_repo.assign_order(delivery_person.id, order_id)
+        )
 
-        return await self.update_status(
+        # Primero el cambio de estado (exige que siga siendo su pedido): si lo
+        # desasignaron entre la lectura y aqui, no se le fija currentOrderId.
+        picked_up = await self.update_status(
             order_id,
             OrderStatus.ON_THE_WAY,
             OrderActor.DELIVERY,
             "Pedido recogido, en camino",
+            expected_delivery_person_id=str(delivery_person.id),
         )
+        if needs_assign:
+            await self.delivery_repo.assign_order(delivery_person.id, order_id)
+        return picked_up
 
     async def confirm_delivery(
         self, order_id: str, user_id: str, delivery_code: str
@@ -2570,23 +2673,45 @@ class OrderService:
 
         await self._check_delivery_code(order_id, order, delivery_code)
 
+        # El cambio de estado exige que siga siendo su pedido; el cobro en efectivo va en
+        # la misma escritura y liberar al mensajero solo ocurre si esa escritura pasa.
+        is_cash = await self._is_cash_payment_method(order.paymentMethod)
+        delivered = await self.update_status(
+            order_id,
+            OrderStatus.DELIVERED,
+            OrderActor.DELIVERY,
+            "Pedido entregado",
+            extra_fields={"paymentStatus": PaymentStatus.COMPLETED.value} if is_cash else None,
+            expected_delivery_person_id=str(delivery_person.id),
+        )
+
         # Complete delivery
         await self.delivery_repo.complete_delivery(delivery_person.id)
+        await self._record_cash_settlement(order_id, order)
+        return delivered
 
-        # Update payment status if cash
-        if await self._is_cash_payment_method(order.paymentMethod):
-            await self.orders_repo.update_payment_status(
-                order_id, PaymentStatus.COMPLETED
+    async def _record_cash_settlement(self, order_id: str, order: Order) -> None:
+        """Anota la comisión pendiente de un pedido entregado en efectivo (idempotente).
+
+        Un fallo aquí no puede impedir la entrega, que ya ocurrió: se loguea y sigue.
+        shortcut: la comisión es serviceCharge (no hay otro cálculo por pedido), y
+        deliveryEarnings no se rellena porque no existe fórmula definida.
+        """
+        try:
+            if await self._is_cash_payment_method(order.paymentMethod):
+                await cash_settlements_repo.create_for_order(order, order.deliveryPersonId)
+        except Exception:
+            logger.error(
+                "No se pudo registrar la liquidación de efectivo del pedido %s",
+                order_id,
+                exc_info=True,
             )
-
-        return await self.update_status(
-            order_id, OrderStatus.DELIVERED, OrderActor.DELIVERY, "Pedido entregado"
-        )
 
     async def _check_delivery_code(self, order_id: str, order: Order, delivery_code: str) -> None:
         """Comprueba el código que da el cliente, con un máximo de intentos por pedido
         (antes se podía probar a fuerza bruta: 300 intentos en 4 s). Colección aparte para
-        no tocar el modelo Order."""
+        no tocar el modelo Order. El conteo es atómico en la base, sin leer y luego
+        escribir: varias peticiones simultáneas no pueden saltarse el límite."""
         expected_code = (order.deliveryVerificationCode or "").strip()
         provided_code = (delivery_code or "").strip()
         if not expected_code:
@@ -2594,16 +2719,59 @@ class OrderService:
         from clients.mongodb_client import get_database
 
         intentos = get_database()["delivery_code_attempts"]
-        registro = await intentos.find_one({"_id": str(order_id)}) or {}
-        if registro.get("failed", 0) >= MAX_DELIVERY_CODE_ATTEMPTS:
+        clave = str(order_id)
+        if provided_code == expected_code:
+            # Código correcto: se canjea solo si el contador no está agotado. Se crea
+            # el contador si no existía, sin consumir fallo.
+            if not await self._puede_canjear_codigo(intentos, clave):
+                raise ValueError(
+                    "Demasiados intentos con el código de entrega. Pide ayuda a soporte."
+                )
+            return
+
+        # Un único find_one_and_update: filtro `failed < 5` e incremento se aplican
+        # sobre el mismo documento bajo el bloqueo de MongoDB. Ninguna petición
+        # concurrente lee un valor intermedio ni se cuela entre comprobar e
+        # incrementar: el límite lo impone la base, no la aplicación. Si el documento
+        # no existe, el upsert lo crea ya incrementado ("no existe" cuenta como 0).
+        if not await self._intento_fallido(intentos, clave):
             raise ValueError(
                 "Demasiados intentos con el código de entrega. Pide ayuda a soporte."
             )
-        if provided_code != expected_code:
-            await intentos.update_one(
-                {"_id": str(order_id)}, {"$inc": {"failed": 1}}, upsert=True
+        raise ValueError("Codigo de entrega incorrecto")
+
+    async def _intento_fallido(self, intentos, clave: str) -> bool:
+        """Incrementa el contador si queda margen. Devuelve False si ya está agotado.
+
+        Dos upserts simultáneos compiten por insertar el _id: uno gana y el otro
+        recibe DuplicateKeyError; ese reintenta sin upsert y ya compite con el
+        documento creado, bajo el mismo filtro del límite."""
+        filtro = {"_id": clave, "failed": {"$lt": MAX_DELIVERY_CODE_ATTEMPTS}}
+        cambio = {"$inc": {"failed": 1}}
+        # AFTER: sin él, un upsert que crea el contador devuelve None y parecería agotado.
+        try:
+            return (
+                await intentos.find_one_and_update(
+                    filtro, cambio, upsert=True, return_document=ReturnDocument.AFTER
+                )
+            ) is not None
+        except DuplicateKeyError:
+            return (
+                await intentos.find_one_and_update(
+                    filtro, cambio, return_document=ReturnDocument.AFTER
+                )
+            ) is not None
+
+    async def _puede_canjear_codigo(self, intentos, clave: str) -> bool:
+        """True si el contador no está agotado; crea el documento en 0 si no existe."""
+        filtro = {"_id": clave, "failed": {"$lt": MAX_DELIVERY_CODE_ATTEMPTS}}
+        try:
+            await intentos.find_one_and_update(
+                filtro, {"$setOnInsert": {"failed": 0}}, upsert=True
             )
-            raise ValueError("Codigo de entrega incorrecto")
+        except DuplicateKeyError:
+            pass
+        return await intentos.find_one(filtro) is not None
 
     async def unlock_delivery_code(self, order_id: str, reason: str) -> Order:
         """Soporte vuelve a permitir el código de entrega tras agotar los intentos (A10).
@@ -2649,9 +2817,11 @@ class OrderService:
             await self.orders_repo.update_payment_status(
                 order_id, PaymentStatus.COMPLETED
             )
-        return await self.update_status(
+        delivered = await self.update_status(
             order_id, OrderStatus.DELIVERED, OrderActor.BUSINESS, "Pedido recogido en la tienda"
         )
+        await self._record_cash_settlement(order_id, order)
+        return delivered
 
     async def expire_stale_pre_preparation_orders(self, limit: int = 100) -> int:
         """Auto-cancel timed-out orders before PREPARING."""

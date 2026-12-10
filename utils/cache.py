@@ -2,7 +2,7 @@
 import json
 import time
 from typing import Optional, Any, List, Callable
-from utils.rate_limit import redis_client
+from utils import rate_limit as _rl
 from core.config import settings
 from core.sandbox import is_sandbox
 
@@ -111,11 +111,11 @@ def get_cached(key: str) -> Optional[Any]:
     Returns:
         Cached value (deserialized from JSON) or None if not found
     """
-    if not is_cache_enabled() or redis_client is None:
+    if not is_cache_enabled() or _rl.redis_client is None:
         return None
 
     try:
-        cached = redis_client.get(key)
+        cached = _rl.redis_client.get(key)
         if cached:
             print(f"✓ Cache HIT: {key}")
             return json.loads(cached)
@@ -139,7 +139,7 @@ def set_cached(key: str, value: Any, ttl: Optional[int] = None) -> bool:
     Returns:
         True if successful, False otherwise
     """
-    if not is_cache_enabled() or redis_client is None:
+    if not is_cache_enabled() or _rl.redis_client is None:
         return False
 
     try:
@@ -148,10 +148,10 @@ def set_cached(key: str, value: Any, ttl: Optional[int] = None) -> bool:
         
         if effective_ttl is None:
             # No TTL - permanent cache (until restart or manual invalidation)
-            redis_client.set(key, serialized)
+            _rl.redis_client.set(key, serialized)
             print(f"✓ Cache SET: {key} (permanent)")
         else:
-            redis_client.setex(key, effective_ttl, serialized)
+            _rl.redis_client.setex(key, effective_ttl, serialized)
             print(f"✓ Cache SET: {key} (TTL: {effective_ttl}s)")
         return True
     except Exception as e:
@@ -169,13 +169,13 @@ def invalidate_cache(pattern: str) -> int:
     Returns:
         Number of keys deleted
     """
-    if not is_cache_enabled() or redis_client is None:
+    if not is_cache_enabled() or _rl.redis_client is None:
         return 0
 
     try:
-        keys = redis_client.keys(pattern)
+        keys = _rl.redis_client.keys(pattern)
         if keys:
-            count = redis_client.delete(*keys)
+            count = _rl.redis_client.delete(*keys)
             print(f"✓ Cache INVALIDATE: {pattern} ({count} keys)")
             return count
         return 0
@@ -215,13 +215,13 @@ def set_presigned_url_cached(key: str, value: Any) -> bool:
     Presigned URLs ALWAYS use TTL regardless of cache mode,
     because they have an expiration time from S3.
     """
-    if not is_cache_enabled() or redis_client is None:
+    if not is_cache_enabled() or _rl.redis_client is None:
         return False
 
     try:
         serialized = json.dumps(value, default=str)
         ttl = settings.cache_presigned_url_ttl
-        redis_client.setex(key, ttl, serialized)
+        _rl.redis_client.setex(key, ttl, serialized)
         print(f"✓ Cache SET (presigned): {key} (TTL: {ttl}s)")
         return True
     except Exception as e:
@@ -363,7 +363,7 @@ async def warm_up_cache():
         print("ℹ Cache warm-up skipped: CACHE_ALL_ON_STARTUP=false (using on-demand mode with TTL)")
         return
 
-    if redis_client is None:
+    if _rl.redis_client is None:
         print("⚠ Cache warm-up skipped: Redis not available")
         return
 

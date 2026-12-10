@@ -171,16 +171,20 @@ async def send_to_courier_users(
     if not user_ids:
         return 0
     tokens = await device_token_repo.get_by_user_ids(user_ids, audience=AUDIENCE_COURIER)
-    ios_tokens = [t.token for t in tokens if t.platform == "IOS"]
+    ios_tokens = [t for t in tokens if t.platform == "IOS"]
     android_tokens = [t.token for t in tokens if t.platform == "ANDROID"]
-    if ios_tokens:
+    for environment in (None, "sandbox", "production"):
+        group = [t.token for t in ios_tokens if getattr(t, "environment", None) == environment]
+        if not group:
+            continue
         await push_service.send_to_all(
-            tokens=ios_tokens,
+            tokens=group,
             title=title,
             body=body,
             data=data,
             platform="IOS",
             bundle_id=COURIER_IOS_BUNDLE_ID,
+            environment=environment,
         )
     if android_tokens:
         await push_service.send_to_all(
@@ -200,7 +204,7 @@ async def notify_assigned_courier(
         return
     try:
         courier = await delivery_persons_repo.get_by_id(str(courier_id))
-        if not courier:
+        if not courier or getattr(courier, "approved", None) is False:
             return
         sent = await send_to_courier_users(
             [str(courier.userId)], title, body, _order_data(order, PUSH_TYPE_ORDER_UPDATE)
@@ -302,7 +306,7 @@ async def broadcast_new_order(order: Any, exclude_delivery_person_ids: Iterable[
         pickup = _pickup_location(order)
         user_ids = []
         for courier in couriers:
-            if not getattr(courier, "isActive", True) or str(courier.id) in busy:
+            if getattr(courier, "approved", None) is False or not getattr(courier, "isActive", True) or str(courier.id) in busy:
                 continue
             # Sin vehículo no puede aceptarlo (VEHICLE_REQUIRED_MESSAGE): avisarle es ruido.
             if not getattr(courier, "vehicleType", None):

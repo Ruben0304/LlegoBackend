@@ -9,18 +9,19 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 
 from core.config import settings
-from repositories import auth_repo
+from repositories import auth_code_repo, auth_repo, users_repo
 from services.apple_web_auth import (
     exchange_code_for_tokens,
     get_authorization_url,
     verify_id_token,
 )
 from utils.auth import create_access_token, get_apple_private_email
+from utils.rate_limit import limiter
 
 router = APIRouter(prefix="/apple", tags=["Apple Auth (Android)"])
 
 # Lista blanca de destinos del callback. /apple/callback redirige con
-# ?token=JWT, asi que aceptar un destino arbitrario (p. ej.
+# ?code=<un solo uso>, asi que aceptar un destino arbitrario (p. ej.
 # redirect_scheme=https://atacante/x?) le entregaria la sesion a quien lo pida.
 # Solo valen los esquemas de las apps que usan este flujo y las URL web exactas
 # de WEB_AUTH_CALLBACK_URLS.
@@ -32,6 +33,19 @@ DEFAULT_DEEP_LINK = DEEP_LINK_SCHEMES["llego"]
 
 # In-memory state storage (use Redis in production for multi-instance)
 _pending_states: dict[str, dict] = {}
+
+
+class AppleExchangeRequest(BaseModel):
+    code: str
+    state: str
+
+
+class AppleExchangeResponse(BaseModel):
+    """Misma forma que AuthResponse de POST /auth/login."""
+
+    access_token: str
+    token_type: str = "bearer"
+    user: dict
 
 
 class AppleAuthStartResponse(BaseModel):
@@ -98,7 +112,7 @@ async def apple_callback(request: Request):
     - state: Our state for CSRF verification
     - user: JSON string with name/email (ONLY on first authorization)
 
-    Redirects to Android app via deep link with our JWT token.
+    Redirige a la app con `?code=` (un solo uso, 60 s) y `state`; el JWT se canjea en POST /apple/exchange.
     """
     import logging
 
@@ -174,16 +188,17 @@ async def apple_callback(request: Request):
         )
         logger.info(f"User upserted: id={user.id}")
 
-        # Generate our JWT token
-        access_token = create_access_token(
-            data={"sub": user.email, "user_id": user.id, "role": user.role}
-        )
-        logger.info(f"JWT created, length: {len(access_token)}")
-
-        # Redirect to Android app with token
-        # El state vuelve al cliente para que compruebe que el login lo empezó él
-        # (sin esto, un enlace con el token de otra cuenta metería a la víctima en ella)
-        final_redirect = f"{redirect_uri}?token={access_token}&state={state}"
+        # El JWT no viaja por el redirect (el esquema llego:// lo puede registrar cualquier app):
+        # va un código de un solo uso atado al state, que la app canjea en /apple/exchange.
+        # El state vuelve al cliente para que compruebe que el login lo empezó él.
+        one_time_code = await auth_code_repo.issue(user.id, state)
+        final_redirect = f"{redirect_uri}?code={one_time_code}&state={state}"
+        if settings.apple_redirect_legacy_token:
+            # Transición: apps publicadas esperan ?token=; quitar la variable cuando se actualicen.
+            access_token = create_access_token(
+                data={"sub": user.email, "user_id": user.id, "role": user.role}
+            )
+            final_redirect += f"&token={access_token}"
         logger.info(f"Redirecting to: {redirect_uri}")
         logger.info("=== APPLE CALLBACK SUCCESS ===")
 
@@ -195,6 +210,31 @@ async def apple_callback(request: Request):
         return RedirectResponse(
             url=f"{redirect_uri}?error=auth_failed&message={error_msg}", status_code=303
         )
+
+
+@router.post("/exchange", response_model=AppleExchangeResponse)
+@limiter.limit("10/minute")
+async def apple_exchange(request: Request, data: AppleExchangeRequest):
+    """Canjea el `code` del redirect (y el `state` de /apple/start) por el JWT. Un solo uso."""
+    user_id = await auth_code_repo.redeem(data.code, data.state)
+    user = await users_repo.get_by_id(user_id) if user_id else None
+    if user is None:
+        raise HTTPException(status_code=400, detail="Código inválido o caducado")
+
+    access_token = create_access_token(
+        data={"sub": user.email, "user_id": user.id, "role": user.role}
+    )
+    return AppleExchangeResponse(
+        access_token=access_token,
+        user={
+            "id": user.id,
+            "name": user.name,
+            "email": user.email,
+            "phone": user.phone,
+            "role": user.role,
+            "createdAt": user.createdAt.isoformat(),
+        },
+    )
 
 
 @router.get("/callback")

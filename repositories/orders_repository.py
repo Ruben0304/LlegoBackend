@@ -26,10 +26,18 @@ from domain.orders import (
 COURIER_ACTIVE_ORDER_STATUSES = [
     OrderStatus.AWAITING_DELIVERY_ACCEPTANCE.value,
     OrderStatus.PENDING_PAYMENT.value,
+    OrderStatus.PAYMENT_IN_PROGRESS.value,
     OrderStatus.ACCEPTED.value,
     OrderStatus.PREPARING.value,
     OrderStatus.READY_FOR_PICKUP.value,
     OrderStatus.ON_THE_WAY.value,
+]
+
+# Estados finales: cualquier otro estado es un pedido "en curso".
+FINAL_ORDER_STATUSES = [
+    OrderStatus.DELIVERED.value,
+    OrderStatus.CANCELLED.value,
+    OrderStatus.REJECTED_BY_STORE.value,
 ]
 
 
@@ -71,10 +79,11 @@ class OrderRepository:
         await collection.insert_one(doc)
         return order
 
-    async def get_by_id(self, order_id: str) -> Optional[Order]:
+    async def get_by_id(self, order_id: str, *, session=None) -> Optional[Order]:
         """Get order by ID."""
         collection = self._get_collection()
-        doc = await collection.find_one({"_id": self._to_object_id(order_id)})
+        options = {"session": session} if session is not None else {}
+        doc = await collection.find_one({"_id": self._to_object_id(order_id)}, **options)
         return self._doc_to_order(doc) if doc else None
 
     async def get_by_order_number(self, order_number: str) -> Optional[Order]:
@@ -298,6 +307,29 @@ class OrderRepository:
         )
         return self._doc_to_order(doc) if doc else None
 
+    async def _count_active(self, field: str, ids: List[str]) -> int:
+        if not ids:
+            return 0
+        return await self._get_collection().count_documents(
+            {
+                field: {"$in": [self._to_object_id(i) for i in ids]},
+                "status": {"$nin": FINAL_ORDER_STATUSES},
+            }
+        )
+
+    async def count_active_for_branch(self, branch_id: str) -> int:
+        """Pedidos en curso (no finales) de una sucursal."""
+        return await self._count_active("branchId", [branch_id])
+
+    async def count_active_for_branches(self, branch_ids: List[str]) -> int:
+        return await self._count_active("branchId", branch_ids)
+
+    async def count_active_for_customer(self, user_id: str) -> int:
+        return await self._count_active("customerId", [user_id])
+
+    async def count_active_for_delivery_person(self, delivery_person_id: str) -> int:
+        return await self._count_active("deliveryPersonId", [delivery_person_id])
+
     async def get_delivery_person_ids_with_active_order(
         self, delivery_person_ids: List[str]
     ) -> Set[str]:
@@ -325,6 +357,7 @@ class OrderRepository:
         extra_set_fields: Optional[Dict[str, Any]] = None,
         expected_status: Optional[OrderStatus] = None,
         require_expired_deadline: bool = False,
+        expected_delivery_person_id: Optional[str] = None,
     ) -> Optional[Order]:
         """Update order status and add timeline entry.
 
@@ -333,6 +366,9 @@ class OrderRepository:
         timeouts cancele un pedido que acaba de pagarse en paralelo. Con
         `require_expired_deadline` ademas exige que el deadline siga vencido (un
         plazo recien extendido, p. ej. al iniciar el pago, invalida la escritura).
+        Con `expected_delivery_person_id` solo escribe si ese mensajero sigue
+        asignado (una accion de mensajero no pasa si lo desasignaron o reasignaron
+        entre la lectura y la escritura).
         Devuelve None si la condicion ya no se cumple.
         """
         collection = self._get_collection()
@@ -359,6 +395,8 @@ class OrderRepository:
         query: Dict[str, Any] = {"_id": self._to_object_id(order_id)}
         if expected_status is not None:
             query["status"] = expected_status.value
+        if expected_delivery_person_id is not None:
+            query["deliveryPersonId"] = self._to_object_id(expected_delivery_person_id)
         if require_expired_deadline:
             query["deadlineAt"] = {"$lte": now}
 
@@ -380,6 +418,7 @@ class OrderRepository:
         new_status: OrderStatus,
         timeline_entry: OrderTimeline,
         deadline_at: Optional[datetime],
+        session=None,
     ) -> Optional[Order]:
         """Registra el pago y avanza el estado solo si el pedido sigue en uno de
         `from_statuses` (compare-and-set). None si ya no estaba ahi."""
@@ -403,6 +442,7 @@ class OrderRepository:
                 "$push": {"timeline": timeline_entry.model_dump()},
             },
             return_document=True,
+            **({"session": session} if session is not None else {}),
         )
         return self._doc_to_order(result) if result else None
 
@@ -412,6 +452,7 @@ class OrderRepository:
         attempt_id: str,
         attention_reason: Optional[str] = None,
         timeline_entry: Optional[OrderTimeline] = None,
+        session=None,
     ) -> Optional[Order]:
         """Registra que el pedido esta pagado sin tocar su estado. Si se pasa
         `attention_reason`, ademas marca el pedido para revision de un admin."""
@@ -438,6 +479,7 @@ class OrderRepository:
             {"_id": self._to_object_id(order_id)},
             update,
             return_document=True,
+            **({"session": session} if session is not None else {}),
         )
         return self._doc_to_order(result) if result else None
 
@@ -661,11 +703,19 @@ class OrderRepository:
         )
         return self._doc_to_order(result) if result else None
 
-    async def clear_delivery_person(self, order_id: str) -> Optional[Order]:
-        """Remove reserved delivery person from order."""
+    async def clear_delivery_person(
+        self, order_id: str, expected_delivery_person_id: Optional[str] = None
+    ) -> Optional[Order]:
+        """Remove reserved delivery person from order.
+
+        Con `expected_delivery_person_id` solo lo quita si sigue siendo ese mensajero
+        (si no, devuelve None: otro ya lo reasigno o lo solto)."""
         collection = self._get_collection()
+        query: Dict[str, Any] = {"_id": self._to_object_id(order_id)}
+        if expected_delivery_person_id is not None:
+            query["deliveryPersonId"] = self._to_object_id(expected_delivery_person_id)
         result = await collection.find_one_and_update(
-            {"_id": self._to_object_id(order_id)},
+            query,
             {
                 "$set": {
                     "deliveryPersonId": None,
@@ -675,6 +725,24 @@ class OrderRepository:
             return_document=True,
         )
         return self._doc_to_order(result) if result else None
+
+    async def courier_holds_order(self, order_id: str, delivery_person_id: str) -> bool:
+        """True si ese mensajero sigue asignado al pedido y este sigue activo.
+
+        Un solo update condicional (el filtro lleva mensajero y estado): `$set` del
+        mismo `deliveryPersonId` no cambia nada, solo sirve para que Mongo evalue la
+        condicion de forma atomica con otras escrituras del pedido.
+        """
+        dp_id = self._to_object_id(delivery_person_id)
+        result = await self._get_collection().update_one(
+            {
+                "_id": self._to_object_id(order_id),
+                "deliveryPersonId": dp_id,
+                "status": {"$in": COURIER_ACTIVE_ORDER_STATUSES},
+            },
+            {"$set": {"deliveryPersonId": dp_id}},
+        )
+        return result.matched_count == 1
 
     async def add_comment(
         self, order_id: str, comment: OrderComment
@@ -1167,7 +1235,7 @@ class DeliveryPersonRepository:
         collection = self._get_collection()
         doc = await collection.find_one_and_update(
             {"userId": self._to_object_id(user_id)},
-            {"$set": {"approved": False, "updatedAt": datetime.utcnow()}},
+            {"$set": {"approved": False, "isOnline": False, "updatedAt": datetime.utcnow()}},
             return_document=True,
         )
         return self._doc_to_delivery_person(doc) if doc else None
@@ -1252,6 +1320,17 @@ class DeliveryPersonRepository:
             return_document=True,
         )
         return self._doc_to_delivery_person(result) if result else None
+
+    async def clear_current_order(self, delivery_person_id: str, order_id: str) -> bool:
+        """Quita currentOrderId solo si sigue apuntando a ese pedido (sin sumar entrega)."""
+        result = await self._get_collection().update_one(
+            {
+                "_id": self._to_object_id(delivery_person_id),
+                "currentOrderId": self._to_object_id(order_id),
+            },
+            {"$set": {"currentOrderId": None, "updatedAt": datetime.utcnow()}},
+        )
+        return result.modified_count == 1
 
     async def complete_delivery(
         self, delivery_person_id: str

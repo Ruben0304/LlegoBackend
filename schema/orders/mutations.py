@@ -20,6 +20,7 @@ from domain.orders import (
 )
 from repositories import branches_repo
 from repositories.orders_repository import (
+    COURIER_ACTIVE_ORDER_STATUSES,
     branch_delivery_requests_repo,
     delivery_persons_repo,
     order_locations_repo,
@@ -30,7 +31,8 @@ from services.access_checker import access_checker
 from services.courier_access import require_courier
 from services.orders_service import OrderValidationError, order_service
 from utils.graphql_auth import apply_optional_jwt, require_auth, require_role
-from utils.rate_limit import redis_client
+from utils import rate_limit as _rl
+from utils.rate_limit import rate_limit_graphql
 
 # Estados a los que el negocio puede mover un pedido con updateOrderStatus. El
 # resto tiene su propio flujo con validaciones (aceptar, rechazar, pago,
@@ -85,18 +87,18 @@ def _redis_set_courier_presence(
     We use Redis TTL so couriers naturally "fall offline" if the app stops sending updates.
     This function must never raise (GraphQL mutation should still work without Redis).
     """
-    if redis_client is None:
+    if _rl.redis_client is None:
         return
     try:
         if not online:
-            redis_client.delete(
+            _rl.redis_client.delete(
                 _redis_key_courier_online(delivery_person_id),
                 _redis_key_courier_location(delivery_person_id),
             )
             return
 
         now_iso = datetime.utcnow().isoformat()
-        redis_client.setex(
+        _rl.redis_client.setex(
             _redis_key_courier_online(delivery_person_id),
             COURIER_PRESENCE_TTL_SECONDS,
             "1",
@@ -113,7 +115,7 @@ def _redis_set_courier_presence(
         if order_id:
             payload["orderId"] = str(order_id)
 
-        redis_client.setex(
+        _rl.redis_client.setex(
             _redis_key_courier_location(delivery_person_id),
             COURIER_PRESENCE_TTL_SECONDS,
             json.dumps(payload, default=str),
@@ -179,6 +181,7 @@ class OrderMutation:
         user_id = info.context.get("user_id")
         if not user_id:
             raise Exception("Usuario no autenticado")
+        rate_limit_graphql(info, "orders_write")  # 20/min por usuario
 
         clave = None
         if input.idempotencyKey:
@@ -347,6 +350,7 @@ class OrderMutation:
         user_id = info.context.get("user_id")
         if not user_id:
             raise Exception("Usuario no autenticado")
+        rate_limit_graphql(info, "orders_write")  # 20/min por usuario
 
         try:
             order = await order_service.cancel_order(orderId, user_id, reason)
@@ -658,6 +662,19 @@ class OrderMutation:
 
         delivery_person = await require_courier(info, user_id)
 
+        order = await orders_repo.get_by_id(input.orderId)
+        if (
+            not order
+            or order.status not in COURIER_ACTIVE_ORDER_STATUSES
+            or not order.deliveryPersonId
+            or str(order.deliveryPersonId) != str(delivery_person.id)
+        ):
+            raise GraphQLError("El pedido no está activo o no está asignado", extensions={"code": "ORDER_NOT_ACTIVE"})
+        # Revalida con un update condicional: la lectura de arriba pudo quedar vieja si
+        # el pedido se reasignó o cerró justo ahora.
+        if not await orders_repo.courier_holds_order(input.orderId, str(delivery_person.id)):
+            raise GraphQLError("El pedido no está activo o no está asignado", extensions={"code": "ORDER_NOT_ACTIVE"})
+
         # Update delivery person location
         await delivery_persons_repo.update_location(
             delivery_person.id, input.longitude, input.latitude
@@ -690,9 +707,7 @@ class OrderMutation:
         # chofer: no se publica en branch_updates (branchOrderUpdated), que es
         # para cambios de estado o de pago; la sucursal sigue al chofer por
         # delivery_location (abajo).
-        order = await orders_repo.get_by_id(input.orderId)
-        if order:
-            await order_service._emit_tracking_event(order, publish_to_branch=False)
+        await order_service._emit_tracking_event(order, publish_to_branch=False)
 
         # Alimentar el canal `delivery_location:{orderId}` que consume la app de
         # negocios para el mapa en vivo del chofer. La subscription

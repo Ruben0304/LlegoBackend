@@ -1,9 +1,13 @@
 """Access verification service for branches and businesses."""
 from typing import Optional, Tuple
-from datetime import datetime
+from datetime import datetime, timezone
 from bson import ObjectId
 
+from clients import get_database
 from repositories import branches_repo, businesses_repo, business_access_repo
+
+
+ACCOUNT_UNAVAILABLE = "Tu cuenta no está disponible"
 
 
 class AccessChecker:
@@ -19,6 +23,28 @@ class AccessChecker:
             # If conversion fails, return the original value
             # This shouldn't happen in normal operation
             return id_value
+
+    async def _user_can_hold_access(self, user_id) -> bool:
+        """False si el usuario no existe o su borrado de cuenta ya venció.
+
+        Defensa en profundidad: el worker de borrado desactiva sus negocios, pero
+        hasta su siguiente pasada un dueño/manager borrado conservaría poderes.
+        Falla cerrada. Una lectura con proyección, sin caché (no la hay aquí).
+        """
+        oid = self._normalize_id(user_id)
+        if not isinstance(oid, ObjectId):
+            return False
+        doc = await get_database()["users"].find_one(
+            {"_id": oid}, {"scheduledDeletionAt": 1}
+        )
+        if doc is None:
+            return False
+        deletion_at = doc.get("scheduledDeletionAt")
+        if deletion_at is None:
+            return True
+        if deletion_at.tzinfo is None:  # Motor devuelve fechas naive en UTC
+            deletion_at = deletion_at.replace(tzinfo=timezone.utc)
+        return deletion_at > datetime.now(timezone.utc)
 
     async def check_branch_access(
         self,
@@ -66,16 +92,22 @@ class AccessChecker:
         if require_owner:
             if not is_owner:
                 return False, "Solo el propietario del negocio puede realizar esta acción"
+            if not await self._user_can_hold_access(user_id_obj):
+                return False, ACCOUNT_UNAVAILABLE
             return True, None
 
         # Check if user is owner
         if is_owner:
+            if not await self._user_can_hold_access(user_id_obj):
+                return False, ACCOUNT_UNAVAILABLE
             return True, None
 
         # Check if user is a direct manager of the branch
         print(f"[DEBUG] access_checker - Checking if user_id_obj in managerIds")
         print(f"[DEBUG] access_checker - user_id_obj in branch.managerIds: {user_id_obj in branch.managerIds}")
         if user_id_obj in branch.managerIds:
+            if not await self._user_can_hold_access(user_id_obj):
+                return False, ACCOUNT_UNAVAILABLE
             # Verify access hasn't expired by checking BusinessAccess
             active_business_access = await business_access_repo.get_by_user_and_business(
                 str(user_id_obj),  # Convert back to string for repository query
@@ -132,10 +164,14 @@ class AccessChecker:
         if require_owner:
             if not is_owner:
                 return False, "Solo el propietario del negocio puede realizar esta acción"
+            if not await self._user_can_hold_access(user_id_obj):
+                return False, ACCOUNT_UNAVAILABLE
             return True, None
 
         # Check if user is owner
         if is_owner:
+            if not await self._user_can_hold_access(user_id_obj):
+                return False, ACCOUNT_UNAVAILABLE
             return True, None
 
         # Check if user has business-level access
@@ -145,6 +181,8 @@ class AccessChecker:
         )
 
         if active_business_access:
+            if not await self._user_can_hold_access(user_id_obj):
+                return False, ACCOUNT_UNAVAILABLE
             now = datetime.utcnow()
 
             # Check if access has expired

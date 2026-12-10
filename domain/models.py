@@ -525,6 +525,7 @@ class AndroidConfig(BaseModel):
     updateUrl: str  # URL to download the update
     storeUrl: str  # Google Play Store URL
     appSize: str  # App size (e.g., "25 MB")
+    apkSha256: Optional[str] = None  # SHA-256 del APK en hex minúsculas; None = sin checksum
 
 
 class IosConfig(BaseModel):

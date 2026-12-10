@@ -16,7 +16,7 @@ from bson import ObjectId
 
 from clients import get_database
 from schema.orders.types import CoordinatesType, CourierPresenceType
-from utils.rate_limit import redis_client
+from utils import rate_limit as _rl
 
 COURIER_ONLINE_KEY_PREFIX = "presence:courier:"
 
@@ -38,16 +38,16 @@ def fetch_courier_presence_snapshot_sync() -> List[CourierPresenceType]:
     Uses scan_iter (safe-ish) and a pipeline for efficiency. Call via
     `asyncio.to_thread(...)` from async code.
     """
-    if redis_client is None:
+    if _rl.redis_client is None:
         return []
 
     loc_keys = list(
-        redis_client.scan_iter(match=f"{COURIER_ONLINE_KEY_PREFIX}*:loc", count=200)
+        _rl.redis_client.scan_iter(match=f"{COURIER_ONLINE_KEY_PREFIX}*:loc", count=200)
     )
     if not loc_keys:
         return []
 
-    pipe = redis_client.pipeline()
+    pipe = _rl.redis_client.pipeline()
     for k in loc_keys:
         pipe.get(k)
     loc_values = pipe.execute()
@@ -104,11 +104,11 @@ def fetch_online_couriers_sync() -> Dict[str, Optional[Tuple[float, float]]]:
     pedido disponible" (services/courier_push.py). Sync: llamar con
     `asyncio.to_thread`.
     """
-    if redis_client is None:
+    if _rl.redis_client is None:
         return {}
 
     ids = set()
-    for key in redis_client.scan_iter(match=f"{COURIER_ONLINE_KEY_PREFIX}*:online", count=200):
+    for key in _rl.redis_client.scan_iter(match=f"{COURIER_ONLINE_KEY_PREFIX}*:online", count=200):
         parts = str(key).split(":")  # presence:courier:{id}:online
         if len(parts) >= 4 and parts[2]:
             ids.add(parts[2])
@@ -116,7 +116,7 @@ def fetch_online_couriers_sync() -> Dict[str, Optional[Tuple[float, float]]]:
         return {}
 
     ordered = sorted(ids)
-    pipe = redis_client.pipeline()
+    pipe = _rl.redis_client.pipeline()
     for courier_id in ordered:
         pipe.get(f"{COURIER_ONLINE_KEY_PREFIX}{courier_id}:loc")
     values = pipe.execute()

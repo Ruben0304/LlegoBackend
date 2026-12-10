@@ -7,6 +7,7 @@ from typing import Optional
 
 import strawberry
 from bson import ObjectId
+from graphql import GraphQLError
 from strawberry.types import Info
 
 from clients.mongodb_client import get_database
@@ -14,6 +15,7 @@ from domain.models import Branch, Coordinates
 from repositories import (
     branches_repo,
     businesses_repo,
+    orders_repo,
     products_repo,
     store_locations_repo,
 )
@@ -30,6 +32,55 @@ from .transfer_accounts import (
 )
 from .types import BranchTipo, BranchType, CoordinatesType
 from .utils import branch_to_dict
+
+
+def require_transfer_accounts(payment_methods, accounts) -> None:
+    """Transferencia habilitada exige al menos una cuenta bancaria de la sucursal."""
+    if accounts:
+        return
+    if any((pm.method or "").lower() == "transfer" for pm in payment_methods):
+        raise Exception(
+            "Una sucursal con transferencia habilitada necesita al menos una cuenta "
+            "bancaria. Registra una cuenta o quita el método de transferencia."
+        )
+
+
+CASH_KYC_OWNER_ONLY_ERROR = (
+    "Solo el dueño del negocio o un admin puede cambiar la configuración de KYC de efectivo"
+)
+CASH_KYC_FIELDS = (
+    "cashKycEnabled",
+    "cashKycPolicyVersion",
+    "cashKycMinConfidence",
+    "cashKycTtlDays",
+    "forceReverify",
+)
+
+
+async def _require_otra_sucursal_activa(branch: Branch, accion: str) -> None:
+    """No se deja un negocio sin ninguna sucursal activa (borrar o desactivar la última)."""
+    if not branch.isActive:
+        return
+    hermanas = await branches_repo.get_by_business(str(branch.businessId))
+    if not any(b.isActive and str(b.id) != str(branch.id) for b in hermanas):
+        raise GraphQLError(
+            f"No puedes {accion} la última sucursal activa del negocio. "
+            "Activa otra sucursal antes o crea una nueva.",
+            extensions={"code": "VALIDATION_ERROR"},
+        )
+
+
+async def _require_kyc_editor(info: Info, user_id: str, business_id: str) -> None:
+    """Solo el dueño del negocio o un admin pueden tocar el KYC de efectivo."""
+    ctx = info.context
+    role = ctx.get("user_role") if isinstance(ctx, dict) else getattr(ctx, "user_role", None)
+    if role == "admin":
+        return
+    is_owner, _ = await access_checker.check_business_access(
+        user_id, business_id, require_owner=True
+    )
+    if not is_owner:
+        raise Exception(CASH_KYC_OWNER_ONLY_ERROR)
 
 
 def _clean_word(word: str) -> str:
@@ -121,10 +172,16 @@ class BranchMutation:
         if len(payment_methods) != len(input.paymentMethodIds):
             raise Exception("Uno o más métodos de pago no existen")
 
+        # Sin moneda declarada ningún pedido podía crearse (no hay tasa para convertir)
         accepted_currency = (
-            input.acceptedCurrency.value if input.acceptedCurrency else None
+            input.acceptedCurrency.value if input.acceptedCurrency else "USD"
         )
 
+        if accepted_currency == "BOTH" and input.exchangeRate is None:
+            raise GraphQLError(
+                "exchangeRate es obligatorio cuando acceptedCurrency es BOTH",
+                extensions={"code": "VALIDATION_ERROR"},
+            )
         if input.exchangeRate is not None:
             if input.exchangeRate <= 0:
                 raise Exception("exchangeRate debe ser mayor que 0")
@@ -134,6 +191,7 @@ class BranchMutation:
                 )
 
         normalized_accounts = normalize_transfer_accounts(input.accounts)
+        require_transfer_accounts(payment_methods, normalized_accounts)
         legacy_qr_payments = build_legacy_qr_payments(normalized_accounts)
         legacy_phones = build_legacy_phones(normalized_accounts)
 
@@ -231,6 +289,8 @@ class BranchMutation:
         if input.schedule is not None:
             updates["schedule"] = expand_schedule_input(input.schedule).model_dump()
         if input.isActive is not None:
+            if not input.isActive:
+                await _require_otra_sucursal_activa(branch, "desactivar")
             updates["isActive"] = input.isActive
         if input.socialMedia is not None:
             updates["socialMedia"] = input.socialMedia
@@ -286,6 +346,16 @@ class BranchMutation:
             # If currency is not BOTH, exchange rate should be cleared.
             if input.acceptedCurrency.value != "BOTH" and input.exchangeRate is None:
                 updates["exchangeRate"] = None
+        if (
+            input.acceptedCurrency is not None
+            and input.acceptedCurrency.value == "BOTH"
+            and input.exchangeRate is None
+            and not branch.exchangeRate
+        ):
+            raise GraphQLError(
+                "exchangeRate es obligatorio cuando acceptedCurrency es BOTH",
+                extensions={"code": "VALIDATION_ERROR"},
+            )
         if input.exchangeRate is not None:
             if input.exchangeRate <= 0:
                 raise Exception("exchangeRate debe ser mayor que 0")
@@ -305,6 +375,15 @@ class BranchMutation:
             # Keep legacy mirrors synchronized from the single source of truth.
             updates["qrPayments"] = build_legacy_qr_payments(normalized_accounts)
             updates["phones"] = build_legacy_phones(normalized_accounts)
+        if input.paymentMethodIds is not None or input.accounts is not None:
+            from repositories import payment_methods_repo
+
+            require_transfer_accounts(
+                await payment_methods_repo.get_by_ids(
+                    updates.get("paymentMethodIds", branch.paymentMethodIds)
+                ),
+                updates.get("accounts", branch.accounts),
+            )
         if input.acceptsQvapay is not None:
             updates["acceptsQvapay"] = input.acceptsQvapay
         if input.acceptsZelle is not None:
@@ -313,6 +392,12 @@ class BranchMutation:
             updates["qvapayUsername"] = input.qvapayUsername
         if input.zelleEmail is not None:
             updates["zelleEmail"] = input.zelleEmail
+        # Un manager puede reenviar el valor actual (formularios que mandan todo), pero no cambiarlo
+        if any(
+            getattr(input, f) is not None and getattr(input, f) != getattr(branch, f, None)
+            for f in CASH_KYC_FIELDS
+        ):
+            await _require_kyc_editor(info, user_id, branch.businessId)
         if input.cashKycEnabled is not None:
             updates["cashKycEnabled"] = input.cashKycEnabled
         if input.cashKycPolicyVersion is not None:
@@ -511,6 +596,15 @@ class BranchMutation:
         await access_checker.require_branch_access(
             user_id, branch_id, require_owner=True
         )
+
+        await _require_otra_sucursal_activa(branch, "eliminar")
+
+        if await orders_repo.count_active_for_branch(branch_id):
+            raise Exception(
+                "No puedes eliminar la sucursal mientras tenga pedidos en curso. "
+                "Desactívala para dejar de recibir pedidos nuevos y elimínala "
+                "cuando se completen."
+            )
 
         # Delete branch images from S3
         if branch.avatar:

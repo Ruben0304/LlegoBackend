@@ -12,6 +12,10 @@ class UpdateAndroidConfigInput:
     update_url: Optional[str] = strawberry.field(name="updateUrl", default=None)
     store_url: Optional[str] = strawberry.field(name="storeUrl", default=None)
     app_size: Optional[str] = strawberry.field(name="appSize", default=None)
+    apk_sha256: Optional[str] = strawberry.field(
+        name="apkSha256", default=None,
+        description="SHA-256 del APK (64 hex). null = no cambiar; cadena vacía = quitar el checksum"
+    )
 
 
 @strawberry.input

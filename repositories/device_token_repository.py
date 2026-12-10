@@ -1,9 +1,12 @@
 """Device token repository for push notification management."""
+import logging
 from typing import List, Optional, Dict, Any
 from datetime import datetime
 from bson import ObjectId
 from clients import get_database
 from domain.business_types import DeviceToken, DevicePlatform
+
+logger = logging.getLogger(__name__)
 
 # Apps que registran tokens. Un token sin bundleId es de la app de clientes
 # (LlegoiOS / LlegoApk registran sin bundleId).
@@ -95,6 +98,13 @@ class DeviceTokenRepository:
         existing = await self.get_by_token(token_data["token"])
         
         if existing:
+            # El token es del dispositivo y el dueño sale solo del JWT (nunca del cliente): el cambio
+            # de dueño es el cambio de sesión; sin sesión se desvincula para no avisar a quien salió.
+            nuevo_dueno = self._to_object_id(token_data.get("userId"))
+            if str(existing.userId or "") != str(nuevo_dueno or ""):
+                logger.info(
+                    "Device token ...%s: dueño %s -> %s", token_data["token"][-6:], existing.userId, nuevo_dueno
+                )
             # Update existing token
             update_data = {
                 "userId": self._to_object_id(token_data.get("userId")),
@@ -107,6 +117,8 @@ class DeviceTokenRepository:
             # Solo sobrescribir bundleId si el cliente lo envía (clientes viejos no lo mandan)
             if token_data.get("bundleId"):
                 update_data["bundleId"] = token_data["bundleId"]
+            if token_data.get("environment"):
+                update_data["environment"] = token_data["environment"]
             await db[self.collection_name].update_one(
                 {"token": token_data["token"]},
                 {"$set": update_data}

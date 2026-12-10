@@ -1,4 +1,5 @@
 """Searches repository for database operations."""
+import re
 from typing import Optional, Dict, Any, List
 from bson import ObjectId
 from datetime import datetime
@@ -183,7 +184,7 @@ class SearchesRepository:
 
         # Aggregate clicks per product for this query
         pipeline = [
-            {"$match": {"query": {"$regex": query, "$options": "i"}}},
+            {"$match": {"query": {"$regex": re.escape(query), "$options": "i"}}},
             {"$unwind": "$clickedItems"},
             {"$match": {"clickedItems.itemType": "product"}},
             {"$group": {

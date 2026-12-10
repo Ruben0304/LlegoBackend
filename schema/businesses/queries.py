@@ -1,5 +1,6 @@
 """GraphQL query resolvers for Business entity."""
 
+import secrets
 from datetime import datetime
 from typing import List, Optional
 
@@ -299,7 +300,8 @@ class BusinessQuery:
         Requiere admin_key válida.
         """
         key = settings.admin_api_key
-        if not key or admin_key != key:
+        # Comparación en tiempo constante (en bytes: compare_digest falla con str no ASCII)
+        if not key or not secrets.compare_digest(admin_key.encode(), key.encode()):
             raise Exception("No autorizado")
 
         businesses = await businesses_repo.get_by_approval_status(approval_status)

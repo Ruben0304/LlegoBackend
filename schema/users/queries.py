@@ -10,6 +10,7 @@ from repositories import users_repo
 from schema.wallet.types import WalletBalanceType
 from services.user_metrics import build_segment_spec, compute_user_segments
 from utils.graphql_auth import apply_optional_jwt, require_auth, require_role
+from utils.rate_limit import rate_limit_graphql
 from utils.serialization import to_strawberry_dict
 
 from .types import (
@@ -228,10 +229,12 @@ class UserQuery:
         """Buscar destinatarios por nombre, usuario o correo.
 
         Para quien no es admin: al menos 3 letras, como mucho 20 resultados, correo
-        enmascarado y sin teléfono ni saldo. Antes cualquier cliente sacaba el correo,
+        enmascarado y sin teléfono, saldo ni direcciones. Antes cualquier cliente sacaba el correo,
         el teléfono y el saldo de todos los usuarios.
         """
         user_id = require_auth(jwt, info)
+        # 30/min por usuario (sin clave propia en RATE_LIMITS rige el valor por defecto): frena el barrido de cuentas
+        rate_limit_graphql(info, "search_users")
         ctx = info.context
         rol = ctx.get("user_role") if isinstance(ctx, dict) else getattr(ctx, "user_role", None)
         es_admin = rol == "admin"
@@ -260,6 +263,13 @@ class UserQuery:
             else:
                 datos["email"] = enmascarar_correo(datos.get("email"))
                 datos["phone"] = None
+                # Direcciones y datos de cuenta/actividad ajenos: UserType los exige, van vacíos
+                datos["savedAddresses"] = []
+                datos["defaultAddressId"] = None
+                datos["applePrivateEmail"] = None
+                datos["providerUserId"] = None
+                datos["lastSeenAt"] = None
+                datos["scheduledDeletionAt"] = None
                 datos["wallet"] = WalletBalanceType(local=0.0, usd=0.0)
                 datos["walletStatus"] = "active"
             resultado.append(UserType(**_con_direcciones(datos)))
