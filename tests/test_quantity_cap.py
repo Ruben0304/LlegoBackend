@@ -2,6 +2,7 @@
 
 import pytest
 
+import services.orders.snapshots as snapshots_mod
 import services.orders_service as mod
 from services.orders_service import MAX_ITEM_QUANTITY, MAX_ORDER_QUANTITY, OrderValidationError
 
@@ -29,7 +30,7 @@ async def test_item_en_el_tope_pasa_la_validacion_de_cantidad(monkeypatch):
     async def sin_producto(_id):
         return None
 
-    monkeypatch.setattr(mod, "products_repo", type("R", (), {"get_by_id": staticmethod(sin_producto)}))
+    monkeypatch.setattr(snapshots_mod, "products_repo", type("R", (), {"get_by_id": staticmethod(sin_producto)}))
     with pytest.raises(ValueError, match="no encontrado"):
         await servicio._build_order_item_snapshot(
             {"productId": "p1", "quantity": MAX_ITEM_QUANTITY}, "b1", "USD", None
