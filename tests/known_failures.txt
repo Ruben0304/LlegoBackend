@@ -14,8 +14,8 @@
 # ── A. Dependen de servicios externos, de la red o de la máquina (inestables) ───────────
 # Se permite el archivo entero porque su resultado cambia con el entorno, no con el código.
 
-# Llaman a la API real de Anthropic: sin ANTHROPIC_API_KEY ni red fallan siempre en CI.
-tests/test_anthropic_migration.py::*
+# Llaman a la IA local (oMLX) y a Mongo/Qdrant reales: sin ellos fallan siempre en CI.
+tests/test_ia_rag_integration.py::*
 
 # Rendimiento / e2e del feed: dependen de la máquina y de datos reales.
 tests/test_feed_e2e_performance.py::*

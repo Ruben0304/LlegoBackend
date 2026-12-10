@@ -24,7 +24,7 @@ Códigos de salida:
   2  error de infraestructura (no se pudo exportar el schema o descargar el de producción)
 
 Uso local (desde la raíz del repo, con las variables de entorno mínimas de los tests):
-  MONGODB_URL=mongodb://localhost:27017 GEMINI_API_KEY=test AWS_ACCESS_KEY_ID=test \\
+  MONGODB_URL=mongodb://localhost:27017 IA_API_KEY=test AWS_ACCESS_KEY_ID=test \\
   AWS_DEFAULT_REGION=us-east-1 AWS_ENDPOINT_URL=http://localhost \\
   AWS_SECRET_ACCESS_KEY=test S3_BUCKET_NAME=test \\
   python scripts/ci/check_schema_breaking.py

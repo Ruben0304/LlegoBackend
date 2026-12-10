@@ -4,7 +4,7 @@ import os
 
 # Mock settings to avoid validation errors
 os.environ.setdefault('MONGODB_URL', 'mongodb://mock')
-os.environ.setdefault('GEMINI_API_KEY', 'mock')
+os.environ.setdefault('IA_API_KEY', 'mock')
 os.environ.setdefault('AWS_ACCESS_KEY_ID', 'mock')
 os.environ.setdefault('AWS_DEFAULT_REGION', 'mock')
 os.environ.setdefault('AWS_ENDPOINT_URL', 'mock')

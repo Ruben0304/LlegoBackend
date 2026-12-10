@@ -23,7 +23,7 @@ def _mongo_id_to_uuid(mongo_id: str) -> str:
 
 from clients import delete_by_mongo_id, get_database, get_qdrant_client
 from domain.models import Business
-from services.embeddings.gemini_service import GeminiEmbeddingService
+from services.embeddings.embedding_service import EmbeddingService
 from services.qdrant_payloads import (
     BUSINESS_PAYLOAD_FIELDS,
     BUSINESS_TEXT_FIELDS,
@@ -184,7 +184,7 @@ class BusinessRepository:
         """Search businesses using Qdrant vector similarity."""
         try:
             # Generate embedding for query
-            embedding_service = GeminiEmbeddingService()
+            embedding_service = EmbeddingService()
             query_vector = await asyncio.to_thread(
                 embedding_service.generate_embedding, query
             )
@@ -269,7 +269,7 @@ class BusinessRepository:
 
             # 2. Sync Qdrant. Re-embed only when text fields changed; otherwise
             #    do a cheap payload-only update (keeps rating/approvalStatus/tags
-            #    filterable without burning a Gemini call).
+            #    filterable without burning an embedding call).
             changed = set(updates.keys())
             if changed & BUSINESS_TEXT_FIELDS:
                 updated_business = await self.get_by_id(business_id)
@@ -329,7 +329,7 @@ class BusinessRepository:
     async def _upsert_to_qdrant(self, business: Business):
         """Upsert business to Qdrant with the enriched payload + fresh embedding."""
         try:
-            embedding_service = GeminiEmbeddingService()
+            embedding_service = EmbeddingService()
             text_to_embed = business_embedding_text(business)
             embedding = embedding_service.generate_embedding(text_to_embed)
 

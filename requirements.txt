@@ -8,12 +8,8 @@ annotated-doc==0.0.5
     # via fastapi
 annotated-types==0.8.0
     # via pydantic
-anthropic==1.13.0
-    # via -r requirements.in
 anyio==4.15.1
     # via
-    #   anthropic
-    #   google-genai
     #   httpx
     #   httpx2
     #   openai
@@ -45,12 +41,8 @@ cryptography==50.0.2
     #   python-jose
 deprecated==3.0.0
     # via limits
-distro==1.9.0
-    # via google-genai
 dnspython==2.9.0
     # via pymongo
-docstring-parser==0.18.0
-    # via anthropic
 ecdsa==0.19.2
     # via python-jose
 fastapi==0.143.0
@@ -60,10 +52,6 @@ fastapi==0.143.0
 flatbuffers==25.12.19
     # via onnxruntime
 google-auth==2.62.0
-    # via
-    #   -r requirements.in
-    #   google-genai
-google-genai==2.8.0
     # via -r requirements.in
 graphql-core==3.2.13
     # via strawberry-graphql
@@ -89,12 +77,9 @@ httptools==0.9.0
 httpx==0.28.1
     # via
     #   -r requirements.in
-    #   google-genai
     #   qdrant-client
 httpx2==2.13.1
-    # via
-    #   anthropic
-    #   openai
+    # via openai
 hyperframe==6.1.0
     # via h2
 idna==3.20
@@ -104,9 +89,7 @@ idna==3.20
     #   httpx2
     #   requests
 jiter==0.17.0
-    # via
-    #   anthropic
-    #   openai
+    # via openai
 jmespath==1.1.0
     # via
     #   boto3
@@ -159,9 +142,7 @@ pycparser==3.11
 pydantic==2.10.6
     # via
     #   -r requirements.in
-    #   anthropic
     #   fastapi
-    #   google-genai
     #   openai
     #   pydantic-settings
     #   qdrant-client
@@ -203,8 +184,6 @@ redis==8.1.0
 requests==2.34.2
     # via
     #   -r requirements.in
-    #   google-auth
-    #   google-genai
     #   stripe
 rsa==4.9.1
     # via python-jose
@@ -220,18 +199,13 @@ six==1.17.0
 slowapi==0.1.10
     # via -r requirements.in
 sniffio==1.3.1
-    # via
-    #   anthropic
-    #   google-genai
-    #   openai
+    # via openai
 starlette==1.7.0
     # via fastapi
 strawberry-graphql==0.232.0
     # via -r requirements.in
 stripe==16.0.0
     # via -r requirements.in
-tenacity==9.1.4
-    # via google-genai
 tqdm==4.70.1
     # via rapidocr-onnxruntime
 truststore==0.10.4
@@ -240,10 +214,8 @@ truststore==0.10.4
     #   httpx2
 typing-extensions==4.16.0
     # via
-    #   anthropic
     #   anyio
     #   fastapi
-    #   google-genai
     #   grpcio
     #   httpx2
     #   limits
@@ -271,8 +243,6 @@ uvloop==0.23.0
 watchfiles==1.3.0
     # via uvicorn
 websockets==16.1.1
-    # via
-    #   google-genai
-    #   uvicorn
+    # via uvicorn
 wrapt==2.5.0
     # via deprecated

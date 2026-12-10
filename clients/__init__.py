@@ -9,7 +9,7 @@ from clients.qdrant_client import (
     ensure_collections_and_indexes,
     ensure_payload_indexes,
 )
-from clients.gemini_client import get_gemini_client, connect_to_gemini, close_gemini_connection
+from clients.ia_client import get_ia_client, get_ia_sync_client, connect_to_ia, close_ia_connection
 from clients.lifespan import lifespan
 
 __all__ = [
@@ -25,10 +25,11 @@ __all__ = [
     "delete_by_mongo_id",
     "ensure_collections_and_indexes",
     "ensure_payload_indexes",
-    # Gemini
-    "get_gemini_client",
-    "connect_to_gemini",
-    "close_gemini_connection",
+    # IA (API compatible con OpenAI)
+    "get_ia_client",
+    "get_ia_sync_client",
+    "connect_to_ia",
+    "close_ia_connection",
     # Lifespan
     "lifespan",
 ]

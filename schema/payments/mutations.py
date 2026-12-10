@@ -1,19 +1,17 @@
 """GraphQL mutations for payment validation and payment processing."""
 
-import os
 from datetime import datetime
 from typing import Optional
 
 import strawberry
-from google import genai
-from google.genai import types as genai_types
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 from strawberry.file_uploads import Upload
 from strawberry.types import Info
 
 from repositories import payment_methods_repo, payments_repo
 from services.courier_access import require_courier
 from services.payments.enabled_methods import ENABLED_PAYMENT_METHOD_TYPES
+from services.ia_service import IAResponseError, generate_json
 from services.payments_service import payment_service
 from utils.graphql_auth import apply_optional_jwt, require_role
 from utils.serialization import to_strawberry_dict
@@ -35,8 +33,8 @@ from .types import (
 )
 
 
-# Modelo Pydantic para la respuesta de Gemini (sin el id y createdAt)
-class GeminiPaymentResponse(BaseModel):
+# Modelo Pydantic para la respuesta del OCR con IA (sin el id y createdAt)
+class PaymentOcrResponse(BaseModel):
     quien_envio: str
     banco: str
     fecha: datetime
@@ -50,13 +48,13 @@ class GeminiPaymentResponse(BaseModel):
 @strawberry.type
 class PaymentMutation:
     @strawberry.mutation(
-        description="Validar una imagen de transferencia bancaria usando Gemini OCR"
+        description="Validar una imagen de transferencia bancaria usando OCR con IA"
     )
     async def validate_payment_image(
         self, info: Info, file: Upload, jwt: Optional[str] = None
     ) -> PaymentType:
         """
-        Procesa una imagen de SMS bancario usando Gemini Vision API.
+        Procesa una imagen de SMS bancario usando OCR con IA (modelo de visión).
         Extrae los datos de la transferencia y los guarda en la base de datos.
 
         Args:
@@ -67,25 +65,13 @@ class PaymentMutation:
         """
         try:
             apply_optional_jwt(jwt, info)
-            # Obtener API key y modelo de Gemini desde variables de entorno
-            api_key = os.getenv("GEMINI_API_KEY")
-            model_name = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-
-            if not api_key:
-                raise Exception(
-                    "GEMINI_API_KEY no está configurada en las variables de entorno"
-                )
-
-            # Crear cliente de Gemini
-            client = genai.Client(api_key=api_key)
-
             # Leer los bytes del archivo subido
             image_bytes = await file.read()
 
             # Obtener el content type del archivo (ej: image/jpeg, image/png)
             content_type = file.content_type or "image/jpeg"
 
-            # Prompt para Gemini
+            # Prompt para el modelo
             prompt = """Analiza esta captura de pantalla de un SMS bancario y extrae la siguiente información en formato JSON:
 
 - quien_envio: Remitente del SMS (nombre o número)
@@ -104,33 +90,22 @@ Si algún campo no está disponible en la imagen, usa valores por defecto razona
 - Para es_mensaje_banco: false si no estás seguro
 """
 
-            # Enviar la imagen a Gemini
-            response = client.models.generate_content(
-                model=model_name,
-                contents=[
-                    prompt,
-                    genai_types.Part.from_bytes(
-                        data=image_bytes, mime_type=content_type
-                    ),
-                ],
-                config=genai_types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=GeminiPaymentResponse,
-                ),
-            )
-
-            # Validar la respuesta con Pydantic
+            # Enviar la imagen al modelo y validar el JSON con Pydantic
             try:
-                gemini_data = GeminiPaymentResponse.model_validate_json(response.text)
-            except ValidationError as e:
-                raise Exception(f"Error al validar los datos de Gemini: {str(e)}")
+                ocr_data = await generate_json(
+                    PaymentOcrResponse,
+                    [prompt, (image_bytes, content_type)],
+                    temperature=0.0,
+                )
+            except IAResponseError as e:
+                raise Exception(f"Error al validar los datos de la IA: {str(e)}")
 
             # Verificar que sea un mensaje bancario válido
-            if not gemini_data.es_mensaje_banco:
+            if not ocr_data.es_mensaje_banco:
                 raise Exception("La imagen no parece ser un SMS bancario válido")
 
             # Preparar datos para guardar en MongoDB
-            payment_data = gemini_data.model_dump()
+            payment_data = ocr_data.model_dump()
             payment_data["createdAt"] = datetime.utcnow()
 
             # Guardar en la base de datos

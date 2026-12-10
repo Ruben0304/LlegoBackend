@@ -1,7 +1,9 @@
 """
-Pruebas end-to-end para la migración DeepSeek → Claude.
+Pruebas end-to-end del chat RAG contra la IA local (oMLX) + Qdrant + MongoDB reales.
 
-  .venv-validate/bin/python3 tests/test_anthropic_migration.py
+Necesitan el .env real, la IA y las bases de datos: no son pruebas unitarias (ver known_failures.txt).
+
+  python3 tests/test_ia_rag_integration.py
 """
 
 import asyncio
@@ -11,27 +13,21 @@ load_dotenv(dotenv_path=".env")
 
 
 # ---------------------------------------------------------------------------
-# Test 1 — llamada básica a Claude
+# Test 1 — llamada básica a la IA
 # ---------------------------------------------------------------------------
 
 def test_hola():
-    import anthropic
-    from core.config import settings
+    from clients.ia_client import connect_to_ia
+    from services import ia_service
 
-    client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
-    response = client.messages.create(
-        model=settings.anthropic_model,
-        max_tokens=64,
-        messages=[{"role": "user", "content": "Hola"}],
-    )
-
-    text = response.content[0].text.strip()
-    print(f"  Claude: {text!r}")
+    connect_to_ia()
+    text = asyncio.run(ia_service.chat_text([{"role": "user", "content": "Hola"}], max_tokens=64))
+    print(f"  IA: {text!r}")
     assert text, "Respuesta vacía"
 
 
 # ---------------------------------------------------------------------------
-# Test 2 — pipeline completo real: Claude + Qdrant + MongoDB
+# Test 2 — pipeline completo real: IA + Qdrant + MongoDB
 # ---------------------------------------------------------------------------
 
 PIZZA_ID    = "69a71b38b1f4a6030323816d"
@@ -40,12 +36,12 @@ ESPAGUETI_ID = "69a72525b1f4a6030323817f"
 async def _test_quiero_pizza_espaguetti():
     from clients.mongodb_client import connect_to_mongo
     from clients.qdrant_client import connect_to_qdrant
-    from clients.gemini_client import connect_to_gemini
+    from clients.ia_client import connect_to_ia
     from services.ai_rag_service import AiRagService
 
     await connect_to_mongo()
     await connect_to_qdrant()
-    connect_to_gemini()
+    connect_to_ia()
 
     svc = AiRagService()
 
@@ -77,7 +73,7 @@ async def _test_quiero_pizza_espaguetti():
     assert ESPAGUETI_ID in product_ids_in_context, \
         f"Espagueti Bolognesa ({ESPAGUETI_ID}) no apareció en el contexto de búsqueda"
     assert any(PIZZA_ID in pid for pid in suggested_ids) or any(ESPAGUETI_ID in pid for pid in suggested_ids), \
-        f"Claude no sugirió ninguno de los productos esperados: {suggested_ids}"
+        f"La IA no sugirió ninguno de los productos esperados: {suggested_ids}"
 
 
 def test_quiero_pizza_espaguetti():

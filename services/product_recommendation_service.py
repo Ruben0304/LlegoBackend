@@ -1,4 +1,4 @@
-"""Product recommendation service using Claude AI.
+"""Product recommendation service using the local AI (oMLX, OpenAI-compatible API).
 
 This service provides complementary product recommendations based on cart items.
 """
@@ -7,10 +7,9 @@ import asyncio
 import json
 from typing import List, Optional
 
-import anthropic
-
 from core.config import settings
 from repositories import products_repo
+from services import ia_service
 from services.ai_models import (
     ProductRecommendation,
     ProductRecommendationsResponse,
@@ -22,19 +21,12 @@ MAX_CANDIDATES = 120
 
 
 class ProductRecommendationService:
-    """Service for generating product recommendations using Claude AI."""
+    """Service for generating product recommendations with the local AI."""
 
     def __init__(self):
         """Initialize product recommendation service."""
-        if not settings.anthropic_api_key:
-            print(
-                "⚠ Anthropic API key not configured. Product recommendations will be disabled."
-            )
-            self.client = None
-            self.model_name = None
-        else:
-            self.client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
-            self.model_name = settings.anthropic_model
+        # Without an IA model configured, live recommendations are skipped.
+        self.model_name = settings.ia_model or None
 
     async def get_recommendations(
         self, product_ids: List[str], limit: int = 5
@@ -42,7 +34,7 @@ class ProductRecommendationService:
         """Complementary recommendations for the cart.
 
         Serves from the precomputed per-product complements (no live LLM,
-        index built nightly with Sonnet). Only falls back to a live Claude call
+        index built nightly by the local AI). Only falls back to a live model call
         for products not indexed yet — the cold window right after they're added,
         before the nightly cron runs.
         """
@@ -135,9 +127,9 @@ class ProductRecommendationService:
     async def _live_recommendations(
         self, product_ids: List[str], limit: int = 5
     ) -> Optional[ProductRecommendationsResponse]:
-        """Live Claude (Haiku) recommender — cold-start fallback only."""
-        if not self.client:
-            print("⚠ Anthropic not configured, skipping recommendations")
+        """Live recommender (local AI) — cold-start fallback only."""
+        if not self.model_name:
+            print("⚠ IA model not configured, skipping recommendations")
             return None
 
         if not product_ids:
@@ -232,25 +224,21 @@ class ProductRecommendationService:
                 limit=limit,
             )
 
-            # Step 5: Call Claude. The model only returns indices + short reasons,
+            # Step 5: Call the model. It only returns indices + short reasons,
             # so the output stays tiny.
             print(
-                f"🤖 Calling Claude (candidates={len(candidates)}, limit={limit})..."
+                f"🤖 Calling the IA (candidates={len(candidates)}, limit={limit})..."
             )
-            response = await asyncio.to_thread(
-                self.client.messages.create,
-                model=self.model_name,
-                max_tokens=400,
-                temperature=0.5,
+            content = await ia_service.chat_text(
+                [{"role": "user", "content": prompt}],
                 system=self._SYSTEM_PROMPT,
-                messages=[{"role": "user", "content": prompt}],
+                temperature=0.5,
+                max_tokens=400,
             )
 
-            if not response.content:
-                print("⚠ Empty response from Claude")
+            if not content:
+                print("⚠ Empty response from the IA")
                 return None
-
-            content = response.content[0].text.strip()
 
             # Step 6: Parse the index-based output, map indices back to products.
             recommendations = self._parse_picks(content, candidates, limit)

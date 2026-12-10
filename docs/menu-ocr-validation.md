@@ -60,11 +60,11 @@ export MONGODB_DATABASE=llego_menu_validation
 export GEMINI_API_KEY=test AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test
 export AWS_DEFAULT_REGION=us-east-1 AWS_ENDPOINT_URL=http://127.0.0.1:27129
 export S3_BUCKET_NAME=test JWT_SECRET=ci-test-jwt-secret-not-for-production-0123456789
-export ANTHROPIC_API_KEY= REDIS_URL=redis://127.0.0.1:6399
+export REDIS_URL=redis://127.0.0.1:6399
 
 python scripts/ci/run_tests.py tests -q --disable-warnings --tb=short \
   --continue-on-collection-errors \
-  --ignore=tests/test_qdrant.py --ignore=tests/test_anthropic_migration.py \
+  --ignore=tests/test_qdrant.py --ignore=tests/test_ia_rag_integration.py \
   --ignore=tests/test_qvapay_webhook.py --ignore=tests/test_feed_e2e_performance.py
 python scripts/ci/check_schema_breaking.py
 ```
@@ -78,7 +78,7 @@ servidor confirma el sandbox y que la base tiene el sufijo `_e2e` antes de escri
 
 - No se escribieron datos ni imágenes en producción. La comparación GraphQL fue de lectura.
 - Se excluyeron cuatro archivos de pruebas externas/manuales: Qdrant apunta a un
-  servicio real y escribe puntos; Anthropic consume una API real; QvaPay simula pagos
+  servicio real y escribe puntos; la IA local (oMLX) es un servicio real; QvaPay simula pagos
   contra otro servidor; el benchmark del feed requiere datos externos.
 - S3 se probó con un cliente simulado en memoria; no con un bucket real.
 - Se ejecutó en macOS ARM64. No se ha ejecutado todavía el CI en Linux ni el arranque

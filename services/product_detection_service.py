@@ -1,14 +1,12 @@
-"""Service for detecting products from images using Gemini Vision."""
+"""Service for detecting products from images using the vision model (OpenAI-compatible API)."""
 
 from __future__ import annotations
 
 from typing import List
 
-from google.genai import types as genai_types
 from pydantic import BaseModel
 
-from clients.gemini_client import get_gemini_client
-from core.config import settings
+from services.ia_service import generate_json
 
 # =============================================================================
 # Response Models
@@ -126,22 +124,12 @@ async def detect_from_showcase(
     Returns:
         DetectedProductList with all detected products.
     """
-    client = get_gemini_client()
-
-    response = await client.aio.models.generate_content(
-        model=settings.gemini_model,
-        contents=[
-            genai_types.Part.from_bytes(data=file_bytes, mime_type=content_type),
-        ],
-        config=genai_types.GenerateContentConfig(
-            system_instruction=SHOWCASE_SYSTEM_INSTRUCTION,
-            response_mime_type="application/json",
-            response_schema=DetectedProductList,
-            temperature=0.2,
-        ),
+    return await generate_json(
+        DetectedProductList,
+        [(file_bytes, content_type)],
+        system=SHOWCASE_SYSTEM_INSTRUCTION,
+        temperature=0.2,
     )
-
-    return DetectedProductList.model_validate_json(response.text)
 
 
 async def detect_from_menu(
@@ -158,19 +146,9 @@ async def detect_from_menu(
     Returns:
         DetectedProductList with all detected products.
     """
-    client = get_gemini_client()
-
-    response = await client.aio.models.generate_content(
-        model=settings.gemini_model,
-        contents=[
-            genai_types.Part.from_bytes(data=file_bytes, mime_type=content_type),
-        ],
-        config=genai_types.GenerateContentConfig(
-            system_instruction=MENU_SYSTEM_INSTRUCTION,
-            response_mime_type="application/json",
-            response_schema=DetectedProductList,
-            temperature=0.1,
-        ),
+    return await generate_json(
+        DetectedProductList,
+        [(file_bytes, content_type)],
+        system=MENU_SYSTEM_INSTRUCTION,
+        temperature=0.1,
     )
-
-    return DetectedProductList.model_validate_json(response.text)

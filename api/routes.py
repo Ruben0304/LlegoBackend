@@ -196,10 +196,10 @@ async def validate_payment_image(
     file: UploadFile = File(..., description="Captura del SMS bancario"),
     user_id: Optional[str] = Depends(get_current_user_id_from_header),
 ):
-    """Validate a payment image using Gemini OCR.
+    """Validate a payment image using OCR with the vision model.
 
     Requiere JWT y tiene rate limit por usuario: cada llamada ejecuta OCR con
-    Gemini (coste por peticion) y, si el id coincide, guarda un registro de
+    el modelo de visión (coste por peticion) y, si el id coincide, guarda un registro de
     pago. Lo llama la app iOS desde la hoja de transferencia, con sesion.
     """
     if not user_id:

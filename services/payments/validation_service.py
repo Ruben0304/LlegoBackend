@@ -1,20 +1,18 @@
-"""Service helpers for validating payment evidence via Gemini OCR."""
+"""Service helpers for validating payment evidence via the vision model (OCR)."""
 from __future__ import annotations
 
-import os
 from datetime import datetime
 from typing import Optional
 
-from google import genai
-from google.genai import types as genai_types
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
 from domain.models import SmsOcr
 from repositories import payments_repo
+from services.ia_service import IAResponseError, generate_json
 
 
-class GeminiPaymentResponse(BaseModel):
-    """Structured response expected from Gemini OCR."""
+class PaymentOcrResponse(BaseModel):
+    """Structured response expected from the OCR model."""
 
     quien_envio: str
     banco: str
@@ -35,19 +33,17 @@ class PaymentValidationResult(BaseModel):
     matched: bool
     message: str
     detected_transfer_id: str
-    extracted_data: GeminiPaymentResponse
+    extracted_data: PaymentOcrResponse
     saved_payment: Optional[SmsOcr] = None
 
     class Config:
         json_encoders = {datetime: lambda v: v.isoformat()}
 
 
-async def _extract_gemini_data(
-    *, file_bytes: bytes, content_type: str, model_name: str
-) -> GeminiPaymentResponse:
-    """Send the image bytes to Gemini and parse the structured response."""
-    client = genai.Client(api_key=_get_gemini_api_key())
-
+async def _extract_payment_data(
+    *, file_bytes: bytes, content_type: str, model_name: Optional[str]
+) -> PaymentOcrResponse:
+    """Send the image bytes to the vision model and parse the structured response."""
     prompt = """Analiza esta captura de pantalla de un SMS bancario y extrae la siguiente información en formato JSON:
 
 - quien_envio: Remitente del SMS (nombre o número)
@@ -66,35 +62,20 @@ Si algún campo no está disponible en la imagen, usa valores por defecto razona
 - Para es_mensaje_banco: false si no estás seguro
 """
 
-    response = client.models.generate_content(
-        model=model_name,
-        contents=[
-            prompt,
-            genai_types.Part.from_bytes(data=file_bytes, mime_type=content_type),
-        ],
-        config=genai_types.GenerateContentConfig(
-            response_mime_type="application/json",
-            response_schema=GeminiPaymentResponse,
-        ),
-    )
-
     try:
-        gemini_data = GeminiPaymentResponse.model_validate_json(response.text)
-    except ValidationError as exc:
-        raise ValueError(f"Error al validar los datos de Gemini: {exc}") from exc
+        ocr_data = await generate_json(
+            PaymentOcrResponse,
+            [prompt, (file_bytes, content_type)],
+            model=model_name,
+            temperature=0.0,
+        )
+    except IAResponseError as exc:
+        raise ValueError(f"Error al validar los datos de la IA: {exc}") from exc
 
-    if not gemini_data.es_mensaje_banco:
+    if not ocr_data.es_mensaje_banco:
         raise ValueError("La imagen no parece ser un SMS bancario válido")
 
-    return gemini_data
-
-
-def _get_gemini_api_key() -> str:
-    """Fetch the Gemini API key from environment variables."""
-    api_key = os.getenv("GEMINI_API_KEY")
-    if not api_key:
-        raise ValueError("GEMINI_API_KEY no está configurada en las variables de entorno")
-    return api_key
+    return ocr_data
 
 
 async def validate_payment_image_with_transfer_id(
@@ -111,7 +92,7 @@ async def validate_payment_image_with_transfer_id(
         file_bytes: Raw bytes of the uploaded image.
         content_type: Mime type of the uploaded image.
         transfer_id: Transfer ID provided by the client for comparison.
-        model_name: Optional Gemini model override.
+        model_name: Optional model override (defaults to settings.ia_model).
 
     Returns:
         PaymentValidationResult with the comparison outcome and persisted record, if any.
@@ -123,17 +104,16 @@ async def validate_payment_image_with_transfer_id(
     if not transfer_id_normalized:
         raise ValueError("El id de transferencia no puede estar vacío")
 
-    selected_model = model_name or os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-    gemini_data = await _extract_gemini_data(
-        file_bytes=file_bytes, content_type=content_type, model_name=selected_model
+    ocr_data = await _extract_payment_data(
+        file_bytes=file_bytes, content_type=content_type, model_name=model_name
     )
 
-    detected_transfer_id = (gemini_data.numero_transferencia or "").strip()
+    detected_transfer_id = (ocr_data.numero_transferencia or "").strip()
     matched = detected_transfer_id == transfer_id_normalized
 
     saved_payment: Optional[SmsOcr] = None
     if matched:
-        payment_payload = gemini_data.model_dump()
+        payment_payload = ocr_data.model_dump()
         payment_payload["createdAt"] = datetime.utcnow()
         saved_payment = await payments_repo.create(payment_payload)
 
@@ -147,6 +127,6 @@ async def validate_payment_image_with_transfer_id(
         matched=matched,
         message=message,
         detected_transfer_id=detected_transfer_id,
-        extracted_data=gemini_data,
+        extracted_data=ocr_data,
         saved_payment=saved_payment,
     )

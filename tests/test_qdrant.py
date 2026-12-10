@@ -356,11 +356,11 @@ class TestProductCreation:
         from clients.qdrant_client import connect_to_qdrant, get_qdrant_client
         from clients.mongodb_client import get_database
 
-        from clients.gemini_client import connect_to_gemini
+        from clients.ia_client import connect_to_ia
 
         await connect_to_mongo()
         qdrant_ok = await connect_to_qdrant()
-        connect_to_gemini()
+        connect_to_ia()
 
         # connect_to_mongo() no retorna valor — si falla lanza excepción
         assert qdrant_ok, "No se pudo conectar a Qdrant — verifica QDRANT_HOST en .env"

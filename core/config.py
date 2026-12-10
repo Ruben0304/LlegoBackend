@@ -23,12 +23,15 @@ class Settings(BaseSettings):
     )
     qdrant_timeout: int = 60  # Timeout en segundos - Aumentado para Railway cold starts
 
-    # Gemini API Configuration
-    gemini_api_key: str
-    gemini_model: str = "gemini-2.5-flash"
-    gemini_embedding_model: str = "gemini-embedding-001"
-    embedding_dimension: int = 768
-    gemini_timeout_ms: int = 2500
+    # IA (API compatible con OpenAI: oMLX en el Mac Studio, el mismo que usa SunCar)
+    ia_base_url: str = "http://localhost:11435/v1"
+    ia_api_key: str = ""
+    ia_model: str = "Qwen4-35B-A3B-4bit"  # texto + visión + herramientas (chat, OCR, KYC, menús)
+    ia_embedding_model: str = "Qwen3-Embedding-8B-4bit-DWQ"
+    ia_timeout_s: float = 120.0
+    # Dimensión de los vectores de Qdrant. Qwen3-Embedding admite 32-4096 (MRL):
+    # se pide ya recortada y normalizada con `dimensions`.
+    embedding_dimension: int = 1024
 
     # Cash KYC configuration
     cash_kyc_feature_enabled: bool = False
@@ -47,9 +50,6 @@ class Settings(BaseSettings):
     # Courier delivered orders (cursor-based query rollout)
     courier_delivered_orders_v2_enabled: bool = True
 
-    # Anthropic API Configuration (used by AI chat RAG pipeline)
-    anthropic_api_key: str = ""
-    anthropic_model: str = "claude-haiku-4-5"
 
     # AI Assistant quota configuration
     ai_free_lifetime_limit: int = 2
@@ -57,9 +57,12 @@ class Settings(BaseSettings):
     ai_usage_collection: str = "ai_quota_usage"
 
     # Embedding Configuration
-    # Embedding Configuration
     embedding_task_type: str = "RETRIEVAL_DOCUMENT"
     query_task_type: str = "RETRIEVAL_QUERY"
+    # Qwen3-Embedding espera una instrucción delante de las CONSULTAS (no de los documentos).
+    embedding_query_instruction: str = (
+        "Dada una búsqueda de comida, productos o tiendas, recupera los elementos relevantes"
+    )
 
     # Auth Configuration
     google_client_id: str = "your-google-client-id"

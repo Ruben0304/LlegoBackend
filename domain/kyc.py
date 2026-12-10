@@ -57,7 +57,7 @@ class KycVerification(BaseModel):
     requestId: str
     correlationId: str
     idempotencyKey: str
-    provider: str = "gemini"
+    provider: str = "ia"
     verdict: Optional[str] = None
     confidenceScore: Optional[float] = None
     reasonCodes: List[str] = Field(default_factory=list)

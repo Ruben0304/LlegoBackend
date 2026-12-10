@@ -4,12 +4,14 @@ from typing import Any, Dict, List, Optional, Sequence
 from dataclasses import dataclass
 
 from clients import get_qdrant_client
-from services.embeddings.gemini_service import GeminiEmbeddingService
+from services.embeddings.embedding_service import EmbeddingService
 
 _QUERY_TASK_TYPE = "RETRIEVAL_QUERY"
 
 # Minimum similarity per collection — the values each search already used.
-_DEFAULT_THRESHOLDS = {"products": 0.45, "branches": 0.55, "businesses": 0.55}
+# Umbrales de similitud (coseno) calibrados para Qwen3-Embedding-0.6B. Con Gemini eran 0,55 en sucursales y negocios; con Qwen las
+# puntuaciones son más bajas (consulta corta vs. ficha de negocio ~0,35-0,55) y ese umbral devolvía todo vacío.
+_DEFAULT_THRESHOLDS = {"products": 0.45, "branches": 0.40, "businesses": 0.40}
 
 
 @dataclass
@@ -32,7 +34,7 @@ class VectorSearchService:
 
     def __init__(self):
         """Initialize vector search service."""
-        self.embedding_service = GeminiEmbeddingService()
+        self.embedding_service = EmbeddingService()
 
     @property
     def qdrant_client(self):

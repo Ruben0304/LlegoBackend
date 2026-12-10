@@ -4,7 +4,7 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 
-from clients.gemini_client import close_gemini_connection, connect_to_gemini
+from clients.ia_client import close_ia_connection, connect_to_ia
 from clients.mongodb_client import close_mongo_connection, connect_to_mongo
 from clients.qdrant_client import (
     close_qdrant_connection,
@@ -35,9 +35,9 @@ async def lifespan(app):
     await ensure_collections_and_indexes()
     logger.info("Qdrant connected")
 
-    logger.info("Connecting to Gemini...")
-    connect_to_gemini()
-    logger.info("Gemini connected")
+    logger.info("Preparing AI client...")
+    connect_to_ia()
+    logger.info("AI client ready")
 
     background_tasks = []
 
@@ -162,7 +162,7 @@ async def lifespan(app):
                         product_complements_indexing_service,
                     )
 
-                    logger.info("Running product complements indexing (Haiku/batch)...")
+                    logger.info("Running product complements indexing (local AI)...")
                     cstats = await product_complements_indexing_service.run_nightly()
                     logger.info(f"Product complements indexing completed: {cstats}")
                 except Exception as e:
@@ -240,9 +240,9 @@ async def lifespan(app):
         await close_qdrant_connection()
         logger.info("Qdrant closed")
 
-        logger.info("Closing Gemini connection...")
-        close_gemini_connection()
-        logger.info("Gemini closed")
+        logger.info("Closing AI client...")
+        await close_ia_connection()
+        logger.info("AI client closed")
 
         logger.info("All clients closed successfully")
         print("All clients closed successfully")

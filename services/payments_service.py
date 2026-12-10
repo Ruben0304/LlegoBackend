@@ -72,7 +72,14 @@ class PaymentService:
         if not provider_error:
             return None
         normalized = provider_error.lower()
-        if "high demand" in normalized or "experiencing high demand" in normalized:
+        # Los códigos GEMINI_* se conservan: las apps y el panel ya los interpretan.
+        if (
+            "high demand" in normalized
+            or "experiencing high demand" in normalized
+            or "overloaded" in normalized
+            or "error 503" in normalized
+            or "error 507" in normalized  # oMLX: sin memoria para cargar el modelo
+        ):
             return "GEMINI_MODEL_OVERLOADED"
         if "timed out" in normalized or "timeout" in normalized:
             return "GEMINI_TIMEOUT"

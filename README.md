@@ -14,7 +14,7 @@ API de la plataforma de delivery Llegó. FastAPI + GraphQL (Strawberry) + MongoD
 
 - **Framework:** FastAPI · **GraphQL:** Strawberry · **DB:** MongoDB (Motor)
 - **Vectorial:** Qdrant (búsqueda semántica) · **Caché / presencia:** Redis
-- **IA:** Google Gemini (embeddings, chat, OCR, KYC) y Anthropic (RAG)
+- **IA:** API compatible con OpenAI servida por oMLX en el Mac Studio, la misma que usa SunCar (embeddings, OCR, KYC, detección de productos, chat RAG, recomendaciones y análisis de errores)
 - **Auth:** JWT propio, Google OAuth, Apple Sign In
 - **Pagos:** efectivo, transferencia manual, QvaPay, USDT (TronDealer), Stripe, wallet interna
 - **Storage:** S3 · **Push:** APNs (iOS) y FCM (Android)
@@ -30,9 +30,10 @@ pip install -r requirements.txt
 cp .env.example .env    # y rellenar
 ```
 
-Variables obligatorias (sin ellas la app no arranca): `MONGODB_URL`, `GEMINI_API_KEY`,
+Variables obligatorias (sin ellas la app no arranca): `MONGODB_URL`,
 `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`, `AWS_ENDPOINT_URL`,
-`S3_BUCKET_NAME`. El resto está documentado en [context.md](context.md), sección 2.
+`S3_BUCKET_NAME`. La IA se configura con `IA_BASE_URL`, `IA_API_KEY`, `IA_MODEL` e
+`IA_EMBEDDING_MODEL` (ver `.env.example`). El resto está documentado en [context.md](context.md), sección 2.
 
 Seeds opcionales:
 
@@ -88,7 +89,7 @@ pytest tests/ -v
 python scripts/ci/run_tests.py   # como el CI: solo falla ante fallos nuevos
 ```
 
-⚠️ Hay fallos preexistentes no relacionados (Qdrant, API de Anthropic, tests desactualizados,
+⚠️ Hay fallos preexistentes no relacionados (Qdrant, IA local, tests desactualizados,
 `JWT_SECRET`). Están listados en [`tests/known_failures.txt`](tests/known_failures.txt): compara
 contra esa lista, no contra cero.
 
@@ -113,7 +114,7 @@ api/ + schema/   interfaz (REST y GraphQL)
 services/        lógica de negocio
 repositories/    acceso a datos (Mongo + Qdrant)
 domain/          modelos Pydantic
-clients/         infraestructura (Mongo, Qdrant, Gemini, S3)
+clients/         infraestructura (Mongo, Qdrant, IA, S3)
 core/            configuración
 utils/           auth, serialización, caché, S3, rate limit
 scripts/         seeds, migraciones, utilidades

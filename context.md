@@ -11,8 +11,8 @@ Todo lo que dice este documento está verificado contra el código con referenci
 ## 1. Qué es
 
 API de Llegó: plataforma de delivery multi-negocio para Cuba. FastAPI + GraphQL
-(Strawberry) + MongoDB, con Qdrant para búsqueda semántica y Gemini/Anthropic para
-el asistente de IA.
+(Strawberry) + MongoDB, con Qdrant para búsqueda semántica y una IA propia (API compatible con OpenAI servida por oMLX en el Mac Studio, la de SunCar) para
+el asistente de IA y el resto de funciones con IA (ya no se usa Anthropic ni Gemini).
 
 Sirve a seis clientes, todos en repos separados:
 
@@ -56,7 +56,7 @@ busques aquí.
 ### Variables de entorno
 
 Obligatorias (sin default — la app no arranca sin ellas), [core/config.py:12](core/config.py:12), [:27](core/config.py:27), [:195](core/config.py:195):
-`MONGODB_URL`, `GEMINI_API_KEY`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
+`MONGODB_URL`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
 `AWS_DEFAULT_REGION`, `AWS_ENDPOINT_URL`, `S3_BUCKET_NAME`.
 
 **Secretos:** ni la URL de MongoDB ni claves en el código (los scripts y seeds leen `MONGODB_URL`
@@ -81,7 +81,7 @@ api/ + schema/   ← interfaz (REST y GraphQL)
 services/        ← lógica de negocio
 repositories/    ← acceso a datos (Mongo + Qdrant)
 domain/          ← modelos Pydantic
-clients/         ← infraestructura (Mongo, Qdrant, Gemini, S3)
+clients/         ← infraestructura (Mongo, Qdrant, IA, S3)
 core/            ← configuración
 utils/           ← auth, serialización, caché, S3, rate limit
 scripts/         ← seeds, migraciones, utilidades de un solo uso
@@ -213,7 +213,7 @@ app distribuida la puede extraer cualquiera.
   - Offset (`rows` + `totalCount` + `hasMore`) → listados de admin.
 - Errores: `raise Exception("mensaje en español")`. No hay jerarquía de errores tipados.
 - `ErrorLoggingExtension` ([schema/extensions.py:133](schema/extensions.py:133)) captura toda excepción no
-  controlada, la guarda en `error_logs` y lanza un análisis con Gemini en background (que
+  controlada, la guarda en `error_logs` y lanza un análisis con la IA local en background (que
   acaba en un push a los admins). Se salta los errores esperados de
   `EXPECTED_ERROR_PREFIXES` ([:19](schema/extensions.py:19)): hoy solo `COURIER_NOT_APPROVED`, que la
   app de mensajeros de un usuario sin aprobar recibe en cada sondeo.
@@ -718,7 +718,7 @@ Dos clasificadores independientes que pueden divergir:
 
 ### KYC de efectivo
 
-`services/kyc/` evalúa documento + selfie con Gemini y produce un veredicto
+`services/kyc/` evalúa documento + selfie con el modelo de visión (`services/kyc/ia_kyc_adapter.py`) y produce un veredicto
 (`valid|invalid|needs_review|insufficient_data|error`) con `confidenceScore`.
 Solo `valid` con confianza ≥ 0.85 aprueba automáticamente; 0.60–0.85 va a `needs_review`.
 Todo queda en `kyc_verifications`, con auditoría en `kyc_audit_events`.
@@ -798,14 +798,25 @@ de una versión anterior se serviría a quien lo pida.
 
 ## 9. IA y búsqueda
 
-- **Embeddings e indexado**: `services/embeddings/gemini_service.py`, `qdrant_indexing_service.py`.
+- **Proveedor de IA (OCR, KYC, detección de productos, embeddings)**: cliente OpenAI sobre oMLX
+  (`clients/ia_client.py`, variables `IA_BASE_URL`, `IA_API_KEY`, `IA_MODEL`, `IA_EMBEDDING_MODEL`).
+  `services/ia_service.py:generate_json` pide JSON **sin** `response_format` estricto: con Gemma en
+  oMLX el modo `json_schema` falla (2 de 3 respuestas inválidas en pruebas), así que el esquema
+  va en el prompt, se parsea con tolerancia y se reintenta con el error. Los códigos de error
+  `GEMINI_*` del KYC se conservaron por compatibilidad con las apps; `provider` ahora es `"ia"`.
+
+- **Embeddings e indexado**: `services/embeddings/embedding_service.py`, `qdrant_indexing_service.py`. Qwen3-Embedding-0.6B-4bit-DWQ a sus 1024 dimensiones nativas (`embedding_dimension`; Qdrant `products`/`branches`/`businesses`/`users` en 1024, Cosine; en la Studio el modelo está fijado en oMLX); las consultas llevan instrucción delante (`embedding_query_instruction`). Cambiar de modelo o de dimensión obliga a reindexar Qdrant: el tamaño del vector no se puede cambiar en una colección existente, hay que borrarla, dejar que `ensure_collections_and_indexes` la recree y correr `scripts/index_missing_products_to_qdrant.py` y `scripts/recompute_taste_vectors.py`. Umbrales de similitud por colección en `services/vector_search_service.py` (`_DEFAULT_THRESHOLDS`), calibrados para este modelo.
 - **Asistente**: `services/ai_assistant_service.py` en dos fases — primero un análisis de
   intención con salida estructurada (`services/ai_models.py:AiIntentAnalysis`, tipos
   `search_products`, `search_branches`, `create_draft_order`, `request_details`,
   `general_response`), luego generación de respuesta. Expuesto por `aiChat` y por una
   subscription de streaming.
-- **RAG**: `services/ai_rag_service.py`. Se usan Gemini y Anthropic (`anthropic_model`
-  en config); `openai` también está en `requirements.in` (y en el lock `requirements.txt`).
+- **RAG**: `services/ai_rag_service.py`. Usa la IA local (`ia_model`, oMLX) con llamadas a herramientas en formato OpenAI
+  (`search_products` / `search_branches`): turno 1 sin streaming (el modelo enruta o responde), turno 2 en streaming con
+  `tool_choice="none"`. Los helpers están en `services/ia_service.py` (`chat_text`, `chat_turn`, `stream_text`, `generate_json`).
+  Lo mismo para `error_analysis_service`, `product_recommendation_service` y `product_complements_indexing_service` (este
+  último ya no usa Batch API: llamadas con concurrencia 2 y reintento al día siguiente si la respuesta no valida).
+  **El SDK `anthropic` y `ANTHROPIC_API_KEY` se eliminaron (2026-12-10).**
 - **Cuotas**: `services/ai_quota_service.py`, límites `ai_free_lifetime_limit` /
   `ai_pro_monthly_limit`, con tracking anónimo por cabecera `x-device-id`.
 - **Feed y ranking**: `feed_service.py`, `scoring_service.py`, `reranking_service.py`,

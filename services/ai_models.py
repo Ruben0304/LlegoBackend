@@ -1,4 +1,4 @@
-"""Pydantic models for AI structured outputs using Gemini SDK."""
+"""Pydantic models for AI structured outputs (no atados a un proveedor)."""
 from pydantic import BaseModel, Field
 from typing import List, Optional, Literal
 from datetime import datetime

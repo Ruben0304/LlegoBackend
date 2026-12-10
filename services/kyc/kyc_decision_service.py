@@ -13,7 +13,7 @@ from domain.kyc import KycEvalStatus, KycScope, KycVerification
 from repositories.kyc_verification_repository import kyc_verifications_repo
 
 from .decision_mapper import map_kyc_decision
-from .gemini_kyc_adapter import gemini_kyc_adapter
+from .ia_kyc_adapter import ia_kyc_adapter
 
 
 class KycDecisionService:
@@ -123,7 +123,7 @@ class KycDecisionService:
             "device_context": device_context,
         }
 
-        provider_result = await gemini_kyc_adapter.evaluate(provider_request)
+        provider_result = await ia_kyc_adapter.evaluate(provider_request)
         mapped = map_kyc_decision(
             provider_result.get("verdict", "error"),
             provider_result.get("confidence_score"),
@@ -224,7 +224,7 @@ class KycDecisionService:
             "device_context": device_context,
         }
 
-        provider_result = await gemini_kyc_adapter.evaluate_with_images(
+        provider_result = await ia_kyc_adapter.evaluate_with_images(
             request_payload=provider_request,
             selfie_with_id_bytes=selfie_with_id_bytes,
             selfie_with_id_mime_type=selfie_with_id_mime_type,

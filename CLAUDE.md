@@ -68,7 +68,7 @@ independientes (solo `ubuntu-latest`, sin coste de runners de macOS):
 Para ejecutarlo en local, desde la raíz y con el entorno virtual activo:
 
 ```bash
-export MONGODB_URL=mongodb://localhost:27017 GEMINI_API_KEY=test AWS_ACCESS_KEY_ID=test \
+export MONGODB_URL=mongodb://localhost:27017 IA_API_KEY=test AWS_ACCESS_KEY_ID=test \
   AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1 AWS_ENDPOINT_URL=http://localhost \
   S3_BUCKET_NAME=test JWT_SECRET=ci-test-jwt-secret-not-for-production-0123456789
 
@@ -89,7 +89,7 @@ producción a diario, ver su `CLAUDE.md`).
 
 **Mantener `tests/known_failures.txt`:** un nodeid por línea (`*` como comodín, `#` para
 comentarios). Tiene dos bloques: tests que dependen de servicios externos o de la máquina
-(Qdrant, API de Anthropic, rendimiento), permitidos por archivo, y fallos deterministas
+(Qdrant, IA local, rendimiento), permitidos por archivo, y fallos deterministas
 preexistentes pendientes de arreglar. Al arreglar un test, quítalo de la lista; no añadas
 fallos nuevos sin un comentario que explique por qué fallan.
 

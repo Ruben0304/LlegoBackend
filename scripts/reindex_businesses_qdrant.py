@@ -12,17 +12,17 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from qdrant_client.models import PointStruct
 
 from clients import (
-    close_gemini_connection,
+    close_ia_connection,
     close_mongo_connection,
     close_qdrant_connection,
-    connect_to_gemini,
+    connect_to_ia,
     connect_to_mongo,
     connect_to_qdrant,
     ensure_collections_and_indexes,
     get_qdrant_client,
 )
 from repositories import branches_repo, businesses_repo
-from services.embeddings.gemini_service import GeminiEmbeddingService
+from services.embeddings.embedding_service import EmbeddingService
 from services.qdrant_payloads import (
     branch_embedding_text,
     branch_payload,
@@ -86,7 +86,7 @@ async def _upsert_points(collection_name: str, points: List[PointStruct]) -> Non
         )
 
 
-def _to_business_point(embedding_service: GeminiEmbeddingService, business: Any) -> PointStruct:
+def _to_business_point(embedding_service: EmbeddingService, business: Any) -> PointStruct:
     embedding = embedding_service.generate_embedding(business_embedding_text(business))
     return PointStruct(
         id=_mongo_id_to_uuid(str(business.id)),
@@ -95,7 +95,7 @@ def _to_business_point(embedding_service: GeminiEmbeddingService, business: Any)
     )
 
 
-def _to_branch_point(embedding_service: GeminiEmbeddingService, branch: Any) -> PointStruct:
+def _to_branch_point(embedding_service: EmbeddingService, branch: Any) -> PointStruct:
     embedding = embedding_service.generate_embedding(branch_embedding_text(branch))
     return PointStruct(
         id=_mongo_id_to_uuid(str(branch.id)),
@@ -112,11 +112,11 @@ async def sync_businesses_and_branches() -> None:
     """Sync both businesses and branches from Mongo into Qdrant and verify counts."""
     await connect_to_mongo()
     await connect_to_qdrant()
-    connect_to_gemini()
+    connect_to_ia()
     await ensure_collections_and_indexes()
 
     try:
-        embedding_service = GeminiEmbeddingService()
+        embedding_service = EmbeddingService()
 
         businesses = await businesses_repo.get_all()
         branches = await branches_repo.get_all()
@@ -175,7 +175,7 @@ async def sync_businesses_and_branches() -> None:
             logger.info("No missing branches in Qdrant")
 
     finally:
-        close_gemini_connection()
+        await close_ia_connection()
         await close_mongo_connection()
         await close_qdrant_connection()
 

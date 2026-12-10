@@ -27,7 +27,7 @@ def _mongo_id_to_uuid(mongo_id: str) -> str:
 
 from clients import delete_by_mongo_id, get_database, get_qdrant_client
 from domain.models import Product
-from services.embeddings.gemini_service import GeminiEmbeddingService
+from services.embeddings.embedding_service import EmbeddingService
 from services.qdrant_payloads import (
     PRODUCT_PAYLOAD_FIELDS,
     PRODUCT_TEXT_FIELDS,
@@ -281,7 +281,7 @@ class ProductRepository:
         """Search products using Qdrant vector similarity."""
         try:
             # Generate embedding for query
-            embedding_service = GeminiEmbeddingService()
+            embedding_service = EmbeddingService()
             query_vector = await asyncio.to_thread(
                 embedding_service.generate_embedding, query
             )
@@ -319,7 +319,7 @@ class ProductRepository:
     async def search_text(self, query: str, limit: int = 200) -> List[Product]:
         """Búsqueda por texto en MongoDB (índice idx_products_text_search, en español).
 
-        Respaldo cuando Gemini o Qdrant fallan: en Cuba la red y los servicios externos se
+        Respaldo cuando los embeddings o Qdrant fallan: en Cuba la red y los servicios externos se
         caen a menudo y la búsqueda devolvía error o lista vacía.
         """
         texto = (query or "").strip()
@@ -412,7 +412,7 @@ class ProductRepository:
 
             # 2. Sync Qdrant. Re-embed only when text fields changed; otherwise
             #    do a cheap payload-only update (keeps availability/category/price
-            #    filterable without burning a Gemini call).
+            #    filterable without burning an embedding call).
             changed = set(normalized_updates.keys())
             if changed & PRODUCT_TEXT_FIELDS:
                 updated_product = await self.get_by_id(product_id)
@@ -494,7 +494,7 @@ class ProductRepository:
     async def _upsert_to_qdrant(self, product: Product):
         """Upsert product to Qdrant with the enriched payload + fresh embedding."""
         try:
-            embedding_service = GeminiEmbeddingService()
+            embedding_service = EmbeddingService()
             category_name = await self._resolve_category_name(product)
             text_to_embed = product_embedding_text(product, category_name)
             embedding = embedding_service.generate_embedding(text_to_embed)

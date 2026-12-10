@@ -1,24 +1,16 @@
 """Tests for batched embeddings + batched Qdrant search in VectorSearchService.
 
-Everything is mocked: no Gemini calls, no Qdrant, no network. The point is to
+Everything is mocked: no AI calls, no Qdrant, no network. The point is to
 pin down (a) that N queries cost ONE embedding call and ONE Qdrant call, (b) that
 results stay aligned with the queries that produced them, and (c) that every
 fallback path still returns the same answers.
 """
 
-import importlib.util
 from types import SimpleNamespace
 
 import pytest
 
 from services.vector_search_service import VectorSearchService, VectorSearchResult
-
-# The chat tests at the bottom import AiRagService, which pulls in the Anthropic
-# SDK. Skip just those where it isn't installed instead of losing the whole file.
-requires_anthropic = pytest.mark.skipif(
-    importlib.util.find_spec("anthropic") is None,
-    reason="anthropic SDK not installed; AiRagService cannot be imported",
-)
 
 
 # --------------------------------------------------------------------------- #
@@ -27,7 +19,7 @@ requires_anthropic = pytest.mark.skipif(
 
 
 class MockEmbeddingService:
-    """Stands in for GeminiEmbeddingService, recording how it was called."""
+    """Stands in for EmbeddingService, recording how it was called."""
 
     def __init__(self, batch_raises=False, batch_returns_wrong_count=False):
         self.single_calls = []
@@ -194,7 +186,7 @@ async def test_thresholds_and_limits_are_per_collection():
     await service.search_branches_batch(["pizza", "helado"])
     collection, requests = qdrant.batch_calls[1]
     assert collection == "branches"
-    assert all(r.score_threshold == 0.55 for r in requests)
+    assert all(r.score_threshold == 0.40 for r in requests)
 
     await service.search_businesses_batch(["pizza", "helado"], score_threshold=0.9)
     collection, requests = qdrant.batch_calls[2]
@@ -439,7 +431,6 @@ def build_chat(vector_search, keyword_map=None, keyword_raises=False):
     return ChatUnderTest()
 
 
-@requires_anthropic
 @pytest.mark.asyncio
 async def test_chat_asks_for_all_dense_queries_in_one_batch():
     vector_search = MockVectorSearch({"pizza": ["p1"], "helado": ["h1"], "espagueti": ["e1"]})
@@ -453,7 +444,6 @@ async def test_chat_asks_for_all_dense_queries_in_one_batch():
     assert set(ids) == {"p1", "h1", "e1"}
 
 
-@requires_anthropic
 @pytest.mark.asyncio
 async def test_chat_fuses_dense_and_keyword_rankings():
     vector_search = MockVectorSearch({"pizza": ["shared", "only_vector"]})
@@ -465,7 +455,6 @@ async def test_chat_fuses_dense_and_keyword_rankings():
     assert set(ids) == {"shared", "only_vector", "only_keyword"}
 
 
-@requires_anthropic
 @pytest.mark.asyncio
 async def test_chat_survives_the_dense_leg_failing():
     chat = build_chat(
@@ -475,7 +464,6 @@ async def test_chat_survives_the_dense_leg_failing():
     assert await chat._hybrid_product_ids(["pizza"]) == ["k1"]
 
 
-@requires_anthropic
 @pytest.mark.asyncio
 async def test_chat_survives_the_keyword_leg_failing():
     chat = build_chat(MockVectorSearch({"pizza": ["v1"]}), keyword_raises=True)
@@ -483,7 +471,6 @@ async def test_chat_survives_the_keyword_leg_failing():
     assert await chat._hybrid_product_ids(["pizza"]) == ["v1"]
 
 
-@requires_anthropic
 @pytest.mark.asyncio
 async def test_chat_branch_search_uses_the_branch_batch():
     vector_search = MockVectorSearch({"pizzeria": ["b1"]})
@@ -496,7 +483,6 @@ async def test_chat_branch_search_uses_the_branch_batch():
     assert ids == ["b1"]
 
 
-@requires_anthropic
 @pytest.mark.asyncio
 async def test_chat_with_no_queries_calls_nothing():
     vector_search = MockVectorSearch()

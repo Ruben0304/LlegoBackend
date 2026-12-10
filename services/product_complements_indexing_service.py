@@ -1,11 +1,11 @@
-"""Incremental nightly product-complements indexing (Claude Sonnet + Batch API).
+"""Incremental nightly product-complements indexing (local AI via oMLX).
 
 Instead of re-indexing a whole store when anything changes, this only touches
 the DELTA since the last run:
 
 - Deleted product   -> NO LLM. `$pull` its id from every sibling's complement
                        list and delete its own doc.
-- Added / changed   -> ONE LLM call (in the batch) per product, with the full
+- Added / changed   -> ONE LLM call per product, with the full
   product            store catalog as context. The model returns two things in the
                      same response:
                        (a) `own`     -> the complements *for* this product, and
@@ -15,9 +15,11 @@ the DELTA since the last run:
                      We write the product's own doc and append it into each host's
                      list (insert by score, re-sort, cap) — no second call.
 
-Model: Haiku 4.5, without extended thinking (Haiku only thinks if you pass a
-`thinking` block, and we never do). On top of that: Batch API (50% cheaper,
-offline) and structured outputs, so a malformed answer can't burn a request.
+Model: the local IA model (`settings.ia_model`, OpenAI-compatible API on oMLX). There is
+no Batch API: the requests run one after another with a small concurrency (the model is
+local and shared with other services, so there is nothing to save by going wide). The
+answer is validated against a Pydantic schema and retried if it doesn't fit, and a
+product whose answer never validates is retried the next night.
 
 Nothing reaches the model unless the delta says so — a night with no product
 added, renamed or deleted issues zero requests. And a product is only marked as
@@ -32,16 +34,12 @@ import time
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
-import anthropic
+from pydantic import BaseModel, Field
 from pymongo import UpdateOne
 
 from clients import get_database
 from core.config import settings
-
-# Haiku is enough here: the task is picking numbers off a short menu, not
-# reasoning. No `thinking` block is ever sent — that keeps output tokens to the
-# JSON alone.
-MODEL = "claude-haiku-4-5"
+from services import ia_service
 
 COMPLEMENTS_COLLECTION = "product_complements"
 STATE_COLLECTION = "recommendation_index_state"
@@ -49,8 +47,9 @@ STATE_COLLECTION = "recommendation_index_state"
 MAX_MENU = 120  # cap catalog names per prompt (huge catalogs)
 COMPLEMENTS_PER_PRODUCT = 8  # max complements stored per product
 MAX_WHY_WORDS = 4  # keep the stored reason (and the output bill) short
-POLL_INTERVAL_SECONDS = 30
-MAX_WAIT_SECONDS = 3 * 3600
+# Concurrent model calls. The oMLX server is shared with other services, so keep it low.
+CONCURRENCY = 2
+MAX_TOKENS = 700
 
 _SYSTEM_PROMPT = (
     "Eres el asistente de ventas de Llego. Trabajas con complementariedad para "
@@ -61,59 +60,33 @@ _SYSTEM_PROMPT = (
     "sin markdown."
 )
 
-# Forces the model's answer into this exact shape. Without it a Haiku reply that
-# drifts (markdown fence, extra prose, a missing field) is a request paid for and
-# thrown away.
-_RESPONSE_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "own": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "n": {"type": "integer"},
-                    "why": {"type": "string"},
-                },
-                "required": ["n", "why"],
-                "additionalProperties": False,
-            },
-        },
-        "host_of": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "n": {"type": "integer"},
-                    "strength": {"type": "number"},
-                    "why": {"type": "string"},
-                },
-                "required": ["n", "strength", "why"],
-                "additionalProperties": False,
-            },
-        },
-    },
-    "required": ["own", "host_of"],
-    "additionalProperties": False,
-}
+class _OwnPick(BaseModel):
+    n: int
+    why: str = ""
+
+
+class _HostPick(BaseModel):
+    n: int
+    strength: float = 0.5
+    why: str = ""
+
+
+class _ComplementsAnswer(BaseModel):
+    """Exact shape of the model's answer (validated, and retried if it doesn't fit)."""
+
+    own: List[_OwnPick] = Field(default_factory=list)
+    host_of: List[_HostPick] = Field(default_factory=list)
 
 
 class ProductComplementsIndexingService:
-    """Incremental per-product complements indexing with Haiku (Batch API)."""
-
-    def __init__(self):
-        if not settings.anthropic_api_key:
-            print("⚠ Anthropic key missing — complements indexing disabled.")
-            self.client = None
-        else:
-            self.client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
+    """Incremental per-product complements indexing with the local AI."""
 
     # ------------------------------------------------------------------ #
     # Entry point (nightly worker)
     # ------------------------------------------------------------------ #
     async def run_nightly(self) -> Dict[str, Any]:
-        if not self.client:
-            return {"skipped": "no_anthropic_key"}
+        if not settings.ia_model:
+            return {"skipped": "no_ia_model"}
 
         db = get_database()
         branches = await self._load_branches_with_products(db)
@@ -149,7 +122,7 @@ class ProductComplementsIndexingService:
         if changed_by_branch:
             await self._prepull_changed(db, changed_by_branch)
 
-        # 3) Added/changed products: one batch call each (forward + backward).
+        # 3) Added/changed products: one model call each (forward + backward).
         indexed = 0
         if targets:
             requests, meta = self._build_delta_requests(branches, targets)
@@ -160,8 +133,8 @@ class ProductComplementsIndexingService:
                 if product_id not in meta:
                     settled[product_id] = fp_by_id[product_id]
             if requests:
-                print(f"🌙 [complements] batch con {len(requests)} productos...")
-                succeeded = await self._run_batch_and_apply(db, requests, meta)
+                print(f"🌙 [complements] {len(requests)} productos...")
+                succeeded = await self._run_requests_and_apply(db, requests, meta)
                 indexed = len(succeeded)
                 for product_id in succeeded:
                     settled[product_id] = fp_by_id[product_id]
@@ -320,27 +293,7 @@ class ProductComplementsIndexingService:
             requests.append(
                 {
                     "custom_id": product_id,
-                    "params": {
-                        "model": MODEL,
-                        # Cap, not a budget: only what's generated is billed, and
-                        # the prompt keeps the answer to a few short lines.
-                        "max_tokens": 700,
-                        "system": _SYSTEM_PROMPT,
-                        "output_config": {
-                            "format": {
-                                "type": "json_schema",
-                                "schema": _RESPONSE_SCHEMA,
-                            }
-                        },
-                        "messages": [
-                            {
-                                "role": "user",
-                                "content": self._build_delta_prompt(
-                                    target["name"], candidates
-                                ),
-                            }
-                        ],
-                    },
+                    "prompt": self._build_delta_prompt(target["name"], candidates),
                 }
             )
         return requests, meta
@@ -370,51 +323,36 @@ class ProductComplementsIndexingService:
         )
 
     # ------------------------------------------------------------------ #
-    # Submit + poll + apply
+    # Run + apply
     # ------------------------------------------------------------------ #
-    async def _create_batch(self, requests: List[Dict[str, Any]]):
-        """Submit the batch, falling back to plain JSON if the API rejects the
-        structured-output field (older SDK/endpoint). Creation is free, so the
-        retry costs nothing."""
-        try:
-            return await asyncio.to_thread(
-                self.client.messages.batches.create, requests=requests
-            )
-        except anthropic.BadRequestError as exc:
-            if "output_config" not in str(exc):
-                raise
-            print(f"⚠ [complements] output_config rechazado ({exc}); sin schema")
-            plain = [
-                {**r, "params": {k: v for k, v in r["params"].items()
-                                 if k != "output_config"}}
-                for r in requests
-            ]
-            return await asyncio.to_thread(
-                self.client.messages.batches.create, requests=plain
-            )
+    async def _ask_one(
+        self, sem: asyncio.Semaphore, request: Dict[str, Any]
+    ) -> Tuple[str, Optional[_ComplementsAnswer]]:
+        """One model call. None means "no usable answer": the product is retried tomorrow."""
+        async with sem:
+            try:
+                answer = await ia_service.generate_json(
+                    _ComplementsAnswer,
+                    [request["prompt"]],
+                    system=_SYSTEM_PROMPT,
+                    temperature=0.2,
+                    max_tokens=MAX_TOKENS,
+                )
+                return request["custom_id"], answer
+            except Exception as exc:
+                print(f"⚠ [complements] {request['custom_id']}: {type(exc).__name__}: {exc}")
+                return request["custom_id"], None
 
-    async def _run_batch_and_apply(
+    async def _run_requests_and_apply(
         self, db, requests: List[Dict[str, Any]], meta: Dict[str, Dict[str, Any]]
     ) -> List[str]:
         """Returns the ids whose complements actually made it into Mongo."""
-        batch = await self._create_batch(requests)
-        print(f"🌙 [complements] batch creado: {batch.id} ({batch.processing_status})")
-
-        start = time.time()
-        while True:
-            current = await asyncio.to_thread(
-                self.client.messages.batches.retrieve, batch.id
-            )
-            if current.processing_status == "ended":
-                break
-            if time.time() - start > MAX_WAIT_SECONDS:
-                raise TimeoutError(f"Batch {batch.id} no terminó en el límite")
-            await asyncio.sleep(POLL_INTERVAL_SECONDS)
-
-        print(f"🌙 [complements] batch terminado: {current.request_counts}")
-
-        results = await asyncio.to_thread(
-            lambda: list(self.client.messages.batches.results(batch.id))
+        sem = asyncio.Semaphore(CONCURRENCY)
+        started = time.time()
+        results = await asyncio.gather(*(self._ask_one(sem, r) for r in requests))
+        print(
+            f"🌙 [complements] {len(requests)} llamadas en {time.time() - started:.0f}s "
+            f"({sum(1 for _, a in results if a is not None)} con respuesta válida)"
         )
 
         now = datetime.utcnow()
@@ -425,36 +363,31 @@ class ProductComplementsIndexingService:
         # host_id -> {branchId, additions: [{productId, reason, score}]}
         host_additions: Dict[str, Dict[str, Any]] = {}
 
-        for result in results:
-            if result.result.type != "succeeded":
-                continue
-            info = meta.get(result.custom_id)
+        for custom_id, answer in results:
+            info = meta.get(custom_id)
             if not info:
                 continue
             branch_id = info["branchId"]
             candidate_ids = info["candidate_ids"]
-            text = "".join(
-                b.text for b in result.result.message.content if b.type == "text"
-            ).strip()
-            parsed = self._parse_delta(text)
-            if parsed is None:
-                # Unreadable answer: leave the product unsettled so the next run
+            if answer is None:
+                # No usable answer: leave the product unsettled so the next run
                 # retries it, instead of storing an empty list as if it were the
                 # real result.
                 unusable += 1
                 continue
-            own, host_of = parsed
+            own = [p.model_dump() for p in answer.own]
+            host_of = [p.model_dump() for p in answer.host_of]
 
             # (a) this product's own complements
-            succeeded_ids.append(result.custom_id)
+            succeeded_ids.append(custom_id)
             own_ops.append(
                 UpdateOne(
-                    {"_id": result.custom_id},
+                    {"_id": custom_id},
                     {
                         "$set": {
                             "branchId": branch_id,
                             "complements": self._own_to_complements(own, candidate_ids),
-                            "model": MODEL,
+                            "model": settings.ia_model,
                             "updatedAt": now,
                         }
                     },
@@ -475,7 +408,7 @@ class ProductComplementsIndexingService:
                 )
                 entry["additions"].append(
                     {
-                        "productId": result.custom_id,
+                        "productId": custom_id,
                         "reason": str(pick.get("why", "")).strip(),
                         "score": self._clamp01(pick.get("strength", 0.5)),
                     }
@@ -555,25 +488,6 @@ class ProductComplementsIndexingService:
             return round(min(1.0, max(0.1, float(value))), 3)
         except (TypeError, ValueError):
             return 0.5
-
-    @staticmethod
-    def _parse_delta(
-        text: str,
-    ) -> Optional[Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]]:
-        """None means "couldn't read it" — distinct from a valid empty answer."""
-        cleaned = text.strip()
-        if cleaned.startswith("```"):
-            lines = cleaned.splitlines()[1:]
-            if lines and lines[-1].strip() == "```":
-                lines = lines[:-1]
-            cleaned = "\n".join(lines).strip()
-        try:
-            data = json.loads(cleaned)
-        except Exception:
-            return None
-        if not isinstance(data, dict):
-            return None
-        return (data.get("own") or [], data.get("host_of") or [])
 
     # ------------------------------------------------------------------ #
     # State

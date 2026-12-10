@@ -17,8 +17,8 @@ from qdrant_client.models import PointStruct
 
 from clients.mongodb_client import connect_to_mongo, close_mongo_connection, get_database
 from clients.qdrant_client import connect_to_qdrant, close_qdrant_connection, get_qdrant_client
-from clients.gemini_client import connect_to_gemini, close_gemini_connection
-from services.embeddings.gemini_service import GeminiEmbeddingService
+from clients.ia_client import connect_to_ia, close_ia_connection
+from services.embeddings.embedding_service import EmbeddingService
 
 logging.basicConfig(
     level=logging.INFO,
@@ -26,8 +26,8 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-BATCH_SIZE = 10          # Documents per Gemini batch
-DELAY_BETWEEN_BATCHES = 1.0  # seconds, to respect Gemini rate limits
+BATCH_SIZE = 10          # Documents per embedding batch
+DELAY_BETWEEN_BATCHES = 1.0  # seconds, to avoid saturating the shared oMLX
 
 # Namespace for deterministic UUID generation from MongoDB ObjectIds
 _UUID_NAMESPACE = uuid.UUID("b1e7a000-0000-0000-0000-000000000000")
@@ -161,7 +161,7 @@ async def get_indexed_mongo_ids(qdrant_client, qdrant_collection: str) -> Set[st
 async def index_collection(
     db,
     qdrant_client,
-    embedding_service: GeminiEmbeddingService,
+    embedding_service: EmbeddingService,
     config: Dict[str, Any],
 ) -> Dict[str, int]:
     label = config["label"]
@@ -198,7 +198,7 @@ async def index_collection(
                 texts, task_type="RETRIEVAL_DOCUMENT"
             )
         except Exception as e:
-            logger.error(f"  Gemini error on batch {i // BATCH_SIZE + 1}: {e}")
+            logger.error(f"  Embedding error on batch {i // BATCH_SIZE + 1}: {e}")
             errors += len(batch)
             time.sleep(DELAY_BETWEEN_BATCHES * 3)
             continue
@@ -237,12 +237,12 @@ async def run():
 
     await connect_to_mongo()
     await connect_to_qdrant()
-    connect_to_gemini()
+    connect_to_ia()
 
     try:
         db = get_database()
         qdrant_client = get_qdrant_client()
-        embedding_service = GeminiEmbeddingService()
+        embedding_service = EmbeddingService()
 
         total_indexed = 0
         total_errors = 0
@@ -257,7 +257,7 @@ async def run():
         logger.info("=" * 60)
 
     finally:
-        close_gemini_connection()
+        await close_ia_connection()
         await close_mongo_connection()
         await close_qdrant_connection()
 

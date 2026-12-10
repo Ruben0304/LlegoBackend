@@ -48,7 +48,7 @@ async def init_collection(collection_name: str, recreate: bool = False) -> bool:
     try:
         success = await create_collection(
             collection_name=collection_name,
-            vector_size=settings.embedding_dimension,  # 768 from Gemini
+            vector_size=settings.embedding_dimension,  # 768 (Qwen3-Embedding, via `dimensions`)
             distance=Distance.COSINE
         )
 

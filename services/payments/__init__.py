@@ -1,7 +1,7 @@
 """Payment-related service helpers."""
 
 from .validation_service import (
-    GeminiPaymentResponse,
+    PaymentOcrResponse,
     PaymentValidationResult,
     validate_payment_image_with_transfer_id,
 )
@@ -9,7 +9,7 @@ from .qvapay_service import QvaPayService, QvaPayWebhookPayload, QvaPayCreateInv
 from .trondealer_service import TronDealerService, TronDealerWebhookPayload, TronDealerCreateWalletResponse
 
 __all__ = [
-    "GeminiPaymentResponse",
+    "PaymentOcrResponse",
     "PaymentValidationResult",
     "validate_payment_image_with_transfer_id",
     "QvaPayService",

@@ -1,4 +1,4 @@
 """Embeddings service module for vector generation."""
-from .gemini_service import GeminiEmbeddingService
+from .embedding_service import EmbeddingService
 
-__all__ = ["GeminiEmbeddingService"]
+__all__ = ["EmbeddingService"]

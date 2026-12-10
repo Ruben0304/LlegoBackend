@@ -1,4 +1,4 @@
-"""AI RAG service with Claude structured outputs and vector search."""
+"""AI RAG service: asistente de compras con la IA local (API compatible con OpenAI) y búsqueda vectorial."""
 
 import asyncio
 import json
@@ -6,7 +6,6 @@ import re
 import unicodedata
 from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple, Type, TypeVar
 
-import anthropic
 from bson import ObjectId
 from pydantic import BaseModel
 
@@ -27,24 +26,21 @@ from services.ai_models import (
     SearchContext,
     SearchQuery,
 )
+from services import ia_service
 from services.vector_search_service import VectorSearchService
 
 T = TypeVar("T", bound=BaseModel)
 
 
 class AiRagService:
-    """AI RAG service using Claude with structured outputs and vector search."""
+    """AI RAG service using the local LLM (oMLX, OpenAI-compatible API) and vector search."""
 
     def __init__(self):
         """Initialize AI RAG service."""
-        if not settings.anthropic_api_key:
-            raise RuntimeError(
-                "Anthropic API key not configured. Set ANTHROPIC_API_KEY in environment variables."
-            )
+        if not settings.ia_model:
+            raise RuntimeError("IA model not configured. Set IA_MODEL in environment variables.")
 
-        self.client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
-        self.async_client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key)
-        self.model_name = settings.anthropic_model
+        self.model_name = settings.ia_model
         self.vector_search = VectorSearchService()
 
         # System prompts
@@ -224,7 +220,7 @@ When users ask to buy/order, guide them through product and store discovery in a
         self, message: str, session_id: str
     ) -> AsyncGenerator[Dict[str, Any], None]:
         """
-        Agentic RAG with tool use. Two Claude turns at most:
+        Agentic RAG with tool use. Two model turns at most:
 
           Turn 1 (non-streaming): the model decides — answer directly (off-topic /
           chat) or call search_products / search_branches (in parallel) with
@@ -254,23 +250,20 @@ When users ask to buy/order, guide them through product and store discovery in a
 
         try:
             # --- Turn 1: route + (maybe) call tools --------------------------------
-            turn1 = await self.async_client.messages.create(
-                model=self.model_name,
-                max_tokens=1024,
-                temperature=0.0,
+            turn1 = await ia_service.chat_turn(
+                messages,
+                self.agent_tools,
                 system=self.agent_system_prompt,
-                tools=self.agent_tools,
-                tool_choice={"type": "auto"},
-                messages=messages,
+                temperature=0.0,
+                max_tokens=1024,
+                tool_choice="auto",
             )
 
-            tool_blocks = [b for b in turn1.content if b.type == "tool_use"]
+            tool_blocks = turn1.tool_calls
 
             if not tool_blocks:
                 # Direct answer (off-topic refusal or general chat). No search.
-                accumulated_text = "".join(
-                    b.text for b in turn1.content if b.type == "text"
-                ).strip()
+                accumulated_text = turn1.text.strip()
                 if accumulated_text:
                     yield {
                         "type": "delta",
@@ -285,22 +278,18 @@ When users ask to buy/order, guide them through product and store discovery in a
 
                 candidate_products: Dict[str, Dict[str, Any]] = {}
                 candidate_branches: Dict[str, Dict[str, Any]] = {}
-                tool_result_blocks = []
+                tool_result_messages = []
                 for out in tool_outputs:
                     for product in out["data"].get("products", []):
                         candidate_products[product["id"]] = product
                     for branch in out["data"].get("branches", []):
                         candidate_branches[branch["id"]] = branch
-                    tool_result_blocks.append(
-                        {
-                            "type": "tool_result",
-                            "tool_use_id": out["id"],
-                            "content": out["data"]["result_text"],
-                        }
+                    tool_result_messages.append(
+                        ia_service.tool_result_message(out["id"], out["data"]["result_text"])
                     )
 
-                messages.append({"role": "assistant", "content": turn1.content})
-                messages.append({"role": "user", "content": tool_result_blocks})
+                messages.append(turn1.message)
+                messages.extend(tool_result_messages)
 
                 # --- Turn 2: stream the answer (tools disabled) --------------------
                 async for chunk in self._stream_answer(messages):
@@ -366,7 +355,7 @@ When users ask to buy/order, guide them through product and store discovery in a
     # ------------------------------------------------------------------ #
 
     def _history_to_messages(self, history: List[Any]) -> List[Dict[str, str]]:
-        """Turn stored history into Anthropic messages (must start with user)."""
+        """Turn stored history into chat messages (must start with user)."""
         msgs: List[Dict[str, str]] = []
         for msg in history:
             content = (msg.content or "").strip()
@@ -379,58 +368,30 @@ When users ask to buy/order, guide them through product and store discovery in a
         return msgs
 
     async def _stream_answer(self, messages: List[Dict[str, Any]]) -> AsyncGenerator[str, None]:
-        """Stream Turn 2 text via a worker thread + asyncio.Queue bridge.
+        """Stream Turn 2 text.
 
-        Tools stay declared (the history holds tool_use/tool_result blocks) but
-        tool_choice is "none" so the model only writes the final answer.
+        Tools stay declared (the history holds the assistant tool calls and their results)
+        but tool_choice is "none" so the model only writes the final answer.
         """
-        loop = asyncio.get_running_loop()
-        queue: asyncio.Queue = asyncio.Queue()
-
-        def _stream_in_thread():
-            try:
-                for event in self.client.messages.create(
-                    model=self.model_name,
-                    max_tokens=900,
-                    temperature=0.7,
-                    system=self.agent_system_prompt,
-                    tools=self.agent_tools,
-                    tool_choice={"type": "none"},
-                    messages=messages,
-                    stream=True,
-                ):
-                    if (
-                        event.type == "content_block_delta"
-                        and getattr(event.delta, "type", None) == "text_delta"
-                        and getattr(event.delta, "text", None)
-                    ):
-                        loop.call_soon_threadsafe(queue.put_nowait, event.delta.text)
-            except Exception as exc:  # surfaced to the caller
-                loop.call_soon_threadsafe(queue.put_nowait, exc)
-            finally:
-                loop.call_soon_threadsafe(queue.put_nowait, None)
-
-        loop.run_in_executor(None, _stream_in_thread)
-
-        while True:
-            item = await queue.get()
-            if item is None:
-                break
-            if isinstance(item, Exception):
-                raise item
-            yield item
+        async for chunk in ia_service.stream_text(
+            messages,
+            system=self.agent_system_prompt,
+            temperature=0.7,
+            max_tokens=900,
+            tools=self.agent_tools,
+            tool_choice="none",
+        ):
+            yield chunk
 
     async def _fallback_answer(self, messages: List[Dict[str, Any]]) -> str:
         """Single plain answer used if the agentic flow raises before producing text."""
         try:
-            resp = await self.async_client.messages.create(
-                model=self.model_name,
-                max_tokens=600,
-                temperature=0.5,
+            return await ia_service.chat_text(
+                messages,
                 system=self.agent_system_prompt,
-                messages=messages,
+                temperature=0.5,
+                max_tokens=600,
             )
-            return "".join(b.text for b in resp.content if b.type == "text").strip()
         except Exception:
             return (
                 "Lo siento, tuve un problema procesando tu mensaje. "
@@ -438,7 +399,7 @@ When users ask to buy/order, guide them through product and store discovery in a
             )
 
     async def _run_agent_tool(self, block: Any) -> Dict[str, Any]:
-        """Dispatch a single tool_use block to its handler. Never raises."""
+        """Dispatch a single tool call to its handler. Never raises."""
         name = getattr(block, "name", "")
         args = getattr(block, "input", None) or {}
         try:
@@ -722,7 +683,7 @@ When users ask to buy/order, guide them through product and store discovery in a
         self, message: str, history: List[Any]
     ) -> AiIntentAnalysis:
         """
-        Analyze user intent using Claude structured output.
+        Analyze user intent using the model with structured JSON output.
 
         Args:
             message: Current user message
@@ -928,56 +889,19 @@ When users ask to buy/order, guide them through product and store discovery in a
         output_model: Type[T],
         max_tokens: int,
     ) -> T:
-        """Request structured JSON from Claude and validate it with Pydantic.
+        """Request structured JSON from the model and validate it with Pydantic.
 
-        Prefers native structured outputs (`messages.parse`): the schema travels
-        as a request parameter instead of being serialized into the system prompt
-        on every call, and the answer can't come back malformed. Falls back to the
-        schema-in-the-prompt approach if the installed SDK doesn't expose it.
-
-        Always awaited — this used to be a blocking call inside an `async def`,
-        which stalled the whole event loop for the duration of the model call.
+        The schema travels in the system prompt (strict `response_format` is unreliable on
+        the local models), the answer is parsed tolerantly and, if it doesn't validate,
+        retried telling the model what was wrong. See `services/ia_service.generate_json`.
         """
-        parse = getattr(self.async_client.messages, "parse", None)
-        if parse is not None:
-            try:
-                response = await parse(
-                    model=self.model_name,
-                    max_tokens=max_tokens,
-                    temperature=0.0,
-                    system=system_prompt,
-                    messages=[{"role": "user", "content": user_prompt}],
-                    output_format=output_model,
-                )
-                parsed = getattr(response, "parsed_output", None)
-                if parsed is not None:
-                    return parsed
-            except Exception as exc:
-                print(f"[AI RAG] Structured output unavailable ({exc}); using prompt schema")
-
-        schema_json = json.dumps(output_model.model_json_schema(), ensure_ascii=False)
-        response = await self.async_client.messages.create(
-            model=self.model_name,
-            max_tokens=max_tokens,
+        return await ia_service.generate_json(
+            output_model,
+            [user_prompt],
+            system=system_prompt,
             temperature=0.0,
-            system=(
-                f"{system_prompt}\n\n"
-                "IMPORTANT: Respond in json format only.\n"
-                "Do not include markdown, code fences, or extra text.\n"
-                f"Use this JSON schema exactly: {schema_json}"
-            ),
-            messages=[{"role": "user", "content": user_prompt}],
+            max_tokens=max_tokens,
         )
-
-        content = response.content[0].text if response.content else None
-        if not content:
-            raise ValueError("Empty response from Claude model")
-
-        json_payload = self._strip_markdown_code_fence(content)
-        try:
-            return output_model.model_validate_json(json_payload)
-        except Exception:
-            return output_model.model_validate(json.loads(json_payload))
 
     @staticmethod
     def _strip_markdown_code_fence(content: str) -> str:
@@ -1169,10 +1093,9 @@ When users ask to buy/order, guide them through product and store discovery in a
         return "\n".join(lines)
 
 
-# Lazily-built singleton. Building the service opens two Anthropic HTTP clients
-# plus the Qdrant/Gemini stack, so doing it per request meant a fresh connection
-# pool and TLS handshake on every chat message. Lazy (not module-level) so a
-# missing API key still fails on use, as before, instead of at import time.
+# Lazily-built singleton: it builds the vector-search stack (embeddings client + Qdrant), so
+# doing it per request repeated that setup on every chat message. Lazy (not module-level)
+# so a missing IA model still fails on use, as before, instead of at import time.
 _service: Optional[AiRagService] = None
 
 

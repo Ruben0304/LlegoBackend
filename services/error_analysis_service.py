@@ -1,12 +1,10 @@
-"""Error analysis service using Claude AI."""
+"""Error analysis service using the local AI (oMLX, OpenAI-compatible API)."""
 import re
-import json
-import asyncio
 from typing import Optional, Dict, Any
 
-import anthropic
 from core.config import settings
 from domain.error_logs import GeminiAnalysis
+from services import ia_service
 
 
 # Patterns for sanitizing sensitive data
@@ -68,16 +66,11 @@ Criterios de severidad:
 
 
 class ErrorAnalysisService:
-    """Service for analyzing errors using Claude AI."""
+    """Service for analyzing errors with the local AI (oMLX, OpenAI-compatible API)."""
 
     def __init__(self):
-        if not settings.anthropic_api_key:
-            print("⚠ Anthropic API key not configured. Error analysis will be disabled.")
-            self.client = None
-            self.model_name = None
-        else:
-            self.client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
-            self.model_name = settings.anthropic_model
+        # Without an IA model configured the analysis is simply skipped.
+        self.model_name = settings.ia_model or None
 
     def _build_prompt(
         self,
@@ -107,8 +100,8 @@ class ErrorAnalysisService:
         http_method: Optional[str] = None,
         source: str = "backend"
     ) -> Optional[GeminiAnalysis]:
-        """Analyze an error using Claude AI."""
-        if not self.client:
+        """Analyze an error with the local AI."""
+        if not self.model_name:
             return None
 
         try:
@@ -117,33 +110,18 @@ class ErrorAnalysisService:
                 endpoint, http_method, source
             )
 
-            response = await asyncio.to_thread(
-                self.client.messages.create,
-                model=self.model_name,
-                max_tokens=2000,
-                temperature=0.7,
+            return await ia_service.generate_json(
+                GeminiAnalysis,
+                [prompt],
                 system=(
-                    "Eres un asistente experto en análisis de errores de aplicaciones Python/FastAPI. "
-                    "Responde ÚNICAMENTE con un JSON válido (sin markdown, sin explicaciones adicionales)."
+                    "Eres un asistente experto en análisis de errores de aplicaciones Python/FastAPI."
                 ),
-                messages=[{"role": "user", "content": prompt}],
+                temperature=0.3,
+                max_tokens=2000,
             )
 
-            if not response.content:
-                return None
-
-            # Parse JSON response
-            text = response.content[0].text.strip()
-            # Remove markdown code blocks if present
-            if text.startswith("```"):
-                text = re.sub(r'^```(?:json)?\n?', '', text)
-                text = re.sub(r'\n?```$', '', text)
-
-            data = json.loads(text)
-            return GeminiAnalysis(**data)
-
         except Exception as e:
-            print(f"Error analyzing with Claude: {e}")
+            print(f"Error analyzing with the IA: {e}")
             return None
 
     async def analyze_and_update(self, error_id: str, error_data: Dict[str, Any]) -> None:
@@ -177,7 +155,7 @@ class ErrorAnalysisService:
                     severity=analysis.severidad
                 )
             else:
-                print(f"⚠️ No analysis returned from Claude")
+                print(f"⚠️ No analysis returned from the IA")
 
         except Exception as e:
             print(f"❌ Error in background analysis for {error_id}: {e}")

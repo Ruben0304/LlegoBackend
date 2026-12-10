@@ -135,7 +135,7 @@ def get_qdrant_client() -> AsyncQdrantClient:
 
 async def create_collection(
     collection_name: str,
-    vector_size: int = 768,
+    vector_size: int = 1024,
     distance: Distance = Distance.COSINE,
     **collection_params: Dict[str, Any]
 ) -> bool:
@@ -144,7 +144,7 @@ async def create_collection(
 
     Args:
         collection_name: Name of the collection
-        vector_size: Dimension of vectors (default: 768)
+        vector_size: Dimension of vectors (default: 1024)
         distance: Distance metric (default: Distance.COSINE)
         **collection_params: Additional collection parameters
 

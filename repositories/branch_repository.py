@@ -27,7 +27,7 @@ def _mongo_id_to_uuid(mongo_id: str) -> str:
 
 from clients import delete_by_mongo_id, get_database, get_qdrant_client
 from domain.models import Branch, Coordinates
-from services.embeddings.gemini_service import GeminiEmbeddingService
+from services.embeddings.embedding_service import EmbeddingService
 from services.qdrant_payloads import (
     BRANCH_PAYLOAD_FIELDS,
     BRANCH_TEXT_FIELDS,
@@ -206,7 +206,7 @@ class BranchRepository:
     # --- Search Method (Qdrant Vector Similarity) ---
 
     async def search_text(self, query: str, limit: int = 200) -> List[Branch]:
-        """Búsqueda por texto (idx_branches_text_search): respaldo si Gemini o Qdrant fallan."""
+        """Búsqueda por texto (idx_branches_text_search): respaldo si los embeddings o Qdrant fallan."""
         texto = (query or "").strip()
         if not texto:
             return []
@@ -230,7 +230,7 @@ class BranchRepository:
         """Search branches using Qdrant vector similarity."""
         try:
             # Generate embedding for query
-            embedding_service = GeminiEmbeddingService()
+            embedding_service = EmbeddingService()
             query_vector = await asyncio.to_thread(
                 embedding_service.generate_embedding, query
             )
@@ -342,7 +342,7 @@ class BranchRepository:
 
             # 2. Sync Qdrant. Re-embed only when text fields changed; otherwise
             #    do a cheap payload-only update (keeps geo/isActive/businessId
-            #    filterable without burning a Gemini call).
+            #    filterable without burning an embedding call).
             changed = set(updates.keys())
             if changed & BRANCH_TEXT_FIELDS:
                 updated_branch = await self.get_by_id(branch_id)
@@ -497,7 +497,7 @@ class BranchRepository:
     async def _upsert_to_qdrant(self, branch: Branch):
         """Upsert branch to Qdrant with the enriched payload + fresh embedding."""
         try:
-            embedding_service = GeminiEmbeddingService()
+            embedding_service = EmbeddingService()
             text_to_embed = branch_embedding_text(branch)
             embedding = embedding_service.generate_embedding(text_to_embed)
 

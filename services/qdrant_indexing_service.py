@@ -5,7 +5,7 @@ from typing import Optional, List
 from qdrant_client.models import PointStruct
 
 from clients import delete_by_mongo_id, get_qdrant_client
-from services.embeddings.gemini_service import GeminiEmbeddingService
+from services.embeddings.embedding_service import EmbeddingService
 from services.qdrant_payloads import (
     branch_embedding_text,
     branch_payload,
@@ -37,7 +37,7 @@ class QdrantIndexingService:
     def embedding_service(self):
         """Lazy initialization of embedding service."""
         if self._embedding_service is None:
-            self._embedding_service = GeminiEmbeddingService()
+            self._embedding_service = EmbeddingService()
         return self._embedding_service
 
     def _get_qdrant_client(self):
@@ -83,7 +83,7 @@ class QdrantIndexingService:
             category_name = await self._resolve_category_name(product)
             embedding_text = product_embedding_text(product, category_name)
 
-            # Generate embedding using Gemini with RETRIEVAL_DOCUMENT task type
+            # Generate embedding with RETRIEVAL_DOCUMENT task type
             embedding = self.embedding_service.generate_embedding(
                 embedding_text,
                 task_type="RETRIEVAL_DOCUMENT"

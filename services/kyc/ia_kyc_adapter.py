@@ -1,4 +1,4 @@
-"""Gemini adapter for cash KYC evaluation."""
+"""IA adapter (OpenAI-compatible API, vision model) for cash KYC evaluation."""
 
 import asyncio
 import json
@@ -8,19 +8,17 @@ from datetime import datetime, timezone
 from typing import Any, Dict
 
 import httpx
-from google import genai
-from google.genai import errors as genai_errors
-from google.genai import types as genai_types
+from openai import APIConnectionError, APIError, APIStatusError, InternalServerError, RateLimitError
 from pydantic import BaseModel, ValidationError
 
-from clients.gemini_client import get_gemini_client
 from core.config import settings
 from services.error_analysis_service import sanitize_sensitive_data
+from services.ia_service import IAResponseError, generate_json
 
 logger = logging.getLogger(__name__)
 
 
-class GeminiKycResponse(BaseModel):
+class KycModelResponse(BaseModel):
     verdict: str
     confidence_score: float
     reason_codes: list[str] = []
@@ -28,13 +26,11 @@ class GeminiKycResponse(BaseModel):
     model_version: str
 
 
-class GeminiKycAdapter:
-    """Calls Gemini API and normalizes response to internal KYC contract."""
-
-    BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+class IAKycAdapter:
+    """Calls the vision model and normalizes the response to the internal KYC contract."""
 
     def __init__(self) -> None:
-        self.model = settings.gemini_model
+        self.model = settings.ia_model
         self.max_retries = settings.cash_kyc_max_auto_retries
 
     def _build_prompt(self, request_payload: Dict[str, Any]) -> str:
@@ -46,18 +42,25 @@ class GeminiKycAdapter:
 
     @staticmethod
     def _build_provider_error(exc: Exception) -> str:
-        if isinstance(exc, genai_errors.APIError):
-            status = getattr(exc, "status", None)
+        if isinstance(exc, APIError):
+            status = getattr(exc, "status_code", None)
             message = getattr(exc, "message", None) or str(exc)
             if status:
-                return f"Gemini API error {status}: {message}"
-            return f"Gemini API error: {message}"
+                return f"IA API error {status}: {message}"
+            return f"IA API error: {message}"
         return str(exc)
 
     @staticmethod
     def _build_provider_error_code(provider_error: str) -> str:
         normalized = (provider_error or "").lower()
-        if "high demand" in normalized or "experiencing high demand" in normalized:
+        # Los códigos GEMINI_* se conservan: las apps y el panel ya los interpretan.
+        if (
+            "high demand" in normalized
+            or "experiencing high demand" in normalized
+            or "overloaded" in normalized
+            or "error 503" in normalized
+            or "error 507" in normalized  # oMLX: sin memoria para cargar el modelo
+        ):
             return "GEMINI_MODEL_OVERLOADED"
         if "timed out" in normalized or "timeout" in normalized:
             return "GEMINI_TIMEOUT"
@@ -69,7 +72,7 @@ class GeminiKycAdapter:
 
     def _normalize_structured_response(
         self,
-        parsed: GeminiKycResponse,
+        parsed: KycModelResponse,
         *,
         request_payload: Dict[str, Any],
     ) -> Dict[str, Any]:
@@ -78,26 +81,19 @@ class GeminiKycAdapter:
             "confidence_score": float(parsed.confidence_score or 0.0),
             "reason_codes": parsed.reason_codes or [],
             "extracted_signals": parsed.extracted_signals or {},
-            "provider": "gemini",
-            "model_version": parsed.model_version or self.model,
+            "provider": "ia",
+            "model_version": self.model,  # el real, no el que el modelo diga de sí mismo,
             "policy_version": request_payload.get("policy_version"),
             "evaluated_at": datetime.now(timezone.utc).isoformat(),
             "request_id": request_payload.get("request_id"),
             "correlation_id": request_payload.get("correlation_id"),
         }
 
-    @staticmethod
-    def _get_client() -> genai.Client:
-        try:
-            return get_gemini_client()
-        except Exception:
-            return genai.Client(api_key=settings.gemini_api_key)
-
     async def evaluate(self, request_payload: Dict[str, Any]) -> Dict[str, Any]:
         """Evaluate KYC with retries for transient errors."""
-        if not settings.gemini_api_key:
+        if not settings.ia_api_key:
             logger.warning(
-                "kyc_gemini_missing_api_key correlation_id=%s request_id=%s",
+                "kyc_ia_missing_api_key correlation_id=%s request_id=%s",
                 request_payload.get("correlation_id"),
                 request_payload.get("request_id"),
             )
@@ -106,40 +102,34 @@ class GeminiKycAdapter:
                 "confidence_score": 0.0,
                 "reason_codes": ["GEMINI_API_KEY_MISSING"],
                 "extracted_signals": {},
-                "provider": "gemini",
+                "provider": "ia",
                 "model_version": self.model,
                 "policy_version": request_payload.get("policy_version"),
                 "evaluated_at": datetime.now(timezone.utc).isoformat(),
                 "request_id": request_payload.get("request_id"),
                 "correlation_id": request_payload.get("correlation_id"),
-                "error": "Gemini API key not configured",
+                "error": "IA API key not configured",
                 "error_code": "GEMINI_AUTH_ERROR",
             }
 
         correlation_id = request_payload.get("correlation_id")
-        client = self._get_client()
 
         attempt = 0
         last_error = "Provider unavailable"
         while True:
             attempt += 1
             try:
-                response = await client.aio.models.generate_content(
-                    model=settings.gemini_model,
-                    contents=[genai_types.Part.from_text(text=self._build_prompt(request_payload))],
-                    config=genai_types.GenerateContentConfig(
-                        response_mime_type="application/json",
-                        response_schema=GeminiKycResponse,
-                        temperature=0.1,
-                    ),
+                parsed = await generate_json(
+                    KycModelResponse,
+                    [self._build_prompt(request_payload)],
+                    temperature=0.1,
                 )
-                parsed = GeminiKycResponse.model_validate_json(response.text)
                 normalized = self._normalize_structured_response(
                     parsed,
                     request_payload=request_payload,
                 )
                 logger.info(
-                    "kyc_gemini_evaluated correlation_id=%s request_id=%s verdict=%s confidence=%s model=%s",
+                    "kyc_ia_evaluated correlation_id=%s request_id=%s verdict=%s confidence=%s model=%s",
                     correlation_id,
                     request_payload.get("request_id"),
                     normalized.get("verdict"),
@@ -147,11 +137,17 @@ class GeminiKycAdapter:
                     normalized.get("model_version"),
                 )
                 return normalized
-            except (genai_errors.ServerError, httpx.TimeoutException, httpx.NetworkError) as exc:
+            except (
+                InternalServerError,
+                RateLimitError,
+                APIConnectionError,  # incluye APITimeoutError
+                httpx.TimeoutException,
+                httpx.NetworkError,
+            ) as exc:
                 last_error = self._build_provider_error(exc)
                 if attempt > self.max_retries:
                     logger.warning(
-                        "kyc_gemini_failed correlation_id=%s attempts=%s error=%s",
+                        "kyc_ia_failed correlation_id=%s attempts=%s error=%s",
                         correlation_id,
                         attempt - 1,
                         sanitize_sensitive_data(last_error),
@@ -159,19 +155,19 @@ class GeminiKycAdapter:
                     break
                 base_delay = [1, 3, 9, 27][min(attempt - 1, 3)]
                 await asyncio.sleep(base_delay + random.uniform(0, 0.5))
-            except (genai_errors.ClientError, genai_errors.APIError) as exc:
+            except APIStatusError as exc:
                 last_error = self._build_provider_error(exc)
                 logger.warning(
-                    "kyc_gemini_client_error correlation_id=%s request_id=%s error=%s",
+                    "kyc_ia_client_error correlation_id=%s request_id=%s error=%s",
                     correlation_id,
                     request_payload.get("request_id"),
                     sanitize_sensitive_data(last_error),
                 )
                 break
-            except ValidationError as exc:
-                last_error = f"Gemini response validation failed: {exc}"
+            except (ValidationError, IAResponseError) as exc:
+                last_error = f"IA response validation failed: {exc}"
                 logger.warning(
-                    "kyc_gemini_validation_failed correlation_id=%s request_id=%s error=%s",
+                    "kyc_ia_validation_failed correlation_id=%s request_id=%s error=%s",
                     correlation_id,
                     request_payload.get("request_id"),
                     sanitize_sensitive_data(last_error),
@@ -180,7 +176,7 @@ class GeminiKycAdapter:
             except Exception as exc:  # non-transient mapping or payload errors
                 last_error = self._build_provider_error(exc)
                 logger.exception(
-                    "kyc_gemini_unexpected correlation_id=%s error=%s",
+                    "kyc_ia_unexpected correlation_id=%s error=%s",
                     correlation_id,
                     sanitize_sensitive_data(last_error),
                 )
@@ -191,7 +187,7 @@ class GeminiKycAdapter:
             "confidence_score": 0.0,
             "reason_codes": ["PROVIDER_ERROR"],
             "extracted_signals": {},
-            "provider": "gemini",
+            "provider": "ia",
             "model_version": self.model,
             "policy_version": request_payload.get("policy_version"),
             "evaluated_at": datetime.now(timezone.utc).isoformat(),
@@ -210,10 +206,10 @@ class GeminiKycAdapter:
         identity_document_front_bytes: bytes,
         identity_document_front_mime_type: str,
     ) -> Dict[str, Any]:
-        """Evaluate KYC with real image bytes using Gemini multimodal API."""
-        if not settings.gemini_api_key:
+        """Evaluate KYC with real image bytes using the vision model."""
+        if not settings.ia_api_key:
             logger.warning(
-                "kyc_gemini_missing_api_key_with_images correlation_id=%s request_id=%s",
+                "kyc_ia_missing_api_key_with_images correlation_id=%s request_id=%s",
                 request_payload.get("correlation_id"),
                 request_payload.get("request_id"),
             )
@@ -222,13 +218,13 @@ class GeminiKycAdapter:
                 "confidence_score": 0.0,
                 "reason_codes": ["GEMINI_API_KEY_MISSING"],
                 "extracted_signals": {},
-                "provider": "gemini",
+                "provider": "ia",
                 "model_version": self.model,
                 "policy_version": request_payload.get("policy_version"),
                 "evaluated_at": datetime.now(timezone.utc).isoformat(),
                 "request_id": request_payload.get("request_id"),
                 "correlation_id": request_payload.get("correlation_id"),
-                "error": "Gemini API key not configured",
+                "error": "IA API key not configured",
                 "error_code": "GEMINI_AUTH_ERROR",
             }
 
@@ -244,36 +240,22 @@ class GeminiKycAdapter:
         )
 
         try:
-            client = self._get_client()
-            response = await client.aio.models.generate_content(
-                model=settings.gemini_model,
-                contents=[
-                    genai_types.Part.from_text(
-                        text=json.dumps(request_payload, ensure_ascii=True)
-                    ),
-                    genai_types.Part.from_bytes(
-                        data=selfie_with_id_bytes,
-                        mime_type=selfie_with_id_mime_type,
-                    ),
-                    genai_types.Part.from_bytes(
-                        data=identity_document_front_bytes,
-                        mime_type=identity_document_front_mime_type,
-                    ),
+            parsed = await generate_json(
+                KycModelResponse,
+                [
+                    json.dumps(request_payload, ensure_ascii=True),
+                    (selfie_with_id_bytes, selfie_with_id_mime_type),
+                    (identity_document_front_bytes, identity_document_front_mime_type),
                 ],
-                config=genai_types.GenerateContentConfig(
-                    system_instruction=system_instruction,
-                    response_mime_type="application/json",
-                    response_schema=GeminiKycResponse,
-                    temperature=0.1,
-                ),
+                system=system_instruction,
+                temperature=0.1,
             )
-            parsed = GeminiKycResponse.model_validate_json(response.text)
             normalized = self._normalize_structured_response(
                 parsed,
                 request_payload=request_payload,
             )
             logger.info(
-                "kyc_gemini_image_evaluated correlation_id=%s request_id=%s verdict=%s confidence=%s model=%s",
+                "kyc_ia_image_evaluated correlation_id=%s request_id=%s verdict=%s confidence=%s model=%s",
                 request_payload.get("correlation_id"),
                 request_payload.get("request_id"),
                 normalized.get("verdict"),
@@ -281,10 +263,10 @@ class GeminiKycAdapter:
                 normalized.get("model_version"),
             )
             return normalized
-        except (genai_errors.ClientError, genai_errors.ServerError, genai_errors.APIError) as exc:
+        except APIError as exc:
             provider_error = self._build_provider_error(exc)
             logger.warning(
-                "kyc_gemini_image_api_failed correlation_id=%s error=%s",
+                "kyc_ia_image_api_failed correlation_id=%s error=%s",
                 request_payload.get("correlation_id"),
                 sanitize_sensitive_data(provider_error),
             )
@@ -293,7 +275,7 @@ class GeminiKycAdapter:
                 "confidence_score": 0.0,
                 "reason_codes": ["PROVIDER_ERROR"],
                 "extracted_signals": {},
-                "provider": "gemini",
+                "provider": "ia",
                 "model_version": self.model,
                 "policy_version": request_payload.get("policy_version"),
                 "evaluated_at": datetime.now(timezone.utc).isoformat(),
@@ -302,10 +284,10 @@ class GeminiKycAdapter:
                 "error": provider_error,
                 "error_code": self._build_provider_error_code(provider_error),
             }
-        except ValidationError as exc:
-            provider_error = f"Gemini response validation failed: {exc}"
+        except (ValidationError, IAResponseError) as exc:
+            provider_error = f"IA response validation failed: {exc}"
             logger.warning(
-                "kyc_gemini_image_validation_failed correlation_id=%s error=%s",
+                "kyc_ia_image_validation_failed correlation_id=%s error=%s",
                 request_payload.get("correlation_id"),
                 sanitize_sensitive_data(provider_error),
             )
@@ -314,7 +296,7 @@ class GeminiKycAdapter:
                 "confidence_score": 0.0,
                 "reason_codes": ["PROVIDER_ERROR"],
                 "extracted_signals": {},
-                "provider": "gemini",
+                "provider": "ia",
                 "model_version": self.model,
                 "policy_version": request_payload.get("policy_version"),
                 "evaluated_at": datetime.now(timezone.utc).isoformat(),
@@ -326,7 +308,7 @@ class GeminiKycAdapter:
         except Exception as exc:
             provider_error = self._build_provider_error(exc)
             logger.warning(
-                "kyc_gemini_image_failed correlation_id=%s error=%s",
+                "kyc_ia_image_failed correlation_id=%s error=%s",
                 request_payload.get("correlation_id"),
                 sanitize_sensitive_data(provider_error),
             )
@@ -335,7 +317,7 @@ class GeminiKycAdapter:
                 "confidence_score": 0.0,
                 "reason_codes": ["PROVIDER_ERROR"],
                 "extracted_signals": {},
-                "provider": "gemini",
+                "provider": "ia",
                 "model_version": self.model,
                 "policy_version": request_payload.get("policy_version"),
                 "evaluated_at": datetime.now(timezone.utc).isoformat(),
@@ -346,4 +328,4 @@ class GeminiKycAdapter:
             }
 
 
-gemini_kyc_adapter = GeminiKycAdapter()
+ia_kyc_adapter = IAKycAdapter()
