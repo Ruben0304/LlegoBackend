@@ -4,7 +4,7 @@
 # """Script para crear una factura de prueba en QvaPay.
 #
 # Uso:
-#     python create_test_invoice.py
+#     python scripts/create_test_invoice.py
 # """
 #
 # import asyncio

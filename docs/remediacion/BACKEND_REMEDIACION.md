@@ -12,7 +12,7 @@ Stripe: el webhook propaga `event.id`, valida firma y payload, y deja propagar f
 
 ## Revisión realizada
 
-Se consultaron `PLAN_REMEDIACION/README.md`, `CLAUDE.md` y `context.md`, además del estado de Git y referencias relevantes. La búsqueda encontró la lectura directa de `X-Forwarded-For` en `api/endpoints/trondealer_webhooks.py`, la declaración `USE_TRANSACTIONS` en `services/wallet_service.py` y los callers y pruebas de `mark_order_paid`. Estos hallazgos no acreditan que se haya completado la auditoría del alcance.
+Se consultaron `docs/remediacion/README.md`, `CLAUDE.md` y `context.md`, además del estado de Git y referencias relevantes. La búsqueda encontró la lectura directa de `X-Forwarded-For` en `api/endpoints/trondealer_webhooks.py`, la declaración `USE_TRANSACTIONS` en `services/wallet_service.py` y los callers y pruebas de `mark_order_paid`. Estos hallazgos no acreditan que se haya completado la auditoría del alcance.
 
 Revisión estática adicional: el endpoint Stripe despacha sin pasar el ID del evento y `StripeProvider` busca por PaymentIntent; la recarga usa `wallet_repo.add_balance`. Las dos rutas de entrega comparten `_check_delivery_code` y el desbloqueo usa la misma colección. `update_delivery_location` escribe ubicación y presencia; el acceso y la revocación también implican `courier_access.py` y `partner_requests_service.py`. La migración de email llama `connect_to_mongo` y actualiza por `_id`, mientras `auth_repository.py` contiene el fallback regex y altas de autenticación y sociales. Son puntos de entrada para la implementación, no una revisión exhaustiva ni una validación funcional.
 

@@ -2,7 +2,7 @@
 Seed script: creates the App Store review demo account and store.
 
 Run once with:
-    python seed_demo_store.py
+    python scripts/seed_demo_store.py
 
 Safe to re-run — checks for existing docs before inserting.
 

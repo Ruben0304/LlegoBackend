@@ -92,9 +92,7 @@ Reglas:
 - Importa repos desde las instancias ya exportadas en [repositories/__init__.py:60](repositories/__init__.py:60), no instancies clases nuevas.
 - Scripts de un solo uso en `scripts/`.
 
-**Convención rota hoy:** hay scripts sueltos en la raíz que deberían estar en `scripts/`:
-`create_kyc_indexes.py`, `create_test_invoice.py`, `export_schema.py`,
-`export_schema_direct.py`, `seed_demo_store.py`.
+Los scripts sueltos de la raíz (`create_kyc_indexes.py`, `create_test_invoice.py`, `seed_demo_store.py`) ya viven en `scripts/`; se eliminaron los duplicados `export_schema.py` y `export_schema_direct.py` (queda `scripts/export_schema.py`). Los documentos de remediación están en `docs/remediacion/` y el registro diario en `docs/analisis-de-cambios.md`.
 
 ---
 

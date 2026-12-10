@@ -1,8 +1,13 @@
 """Create MongoDB indexes required by cash KYC feature.
 
 Usage:
-  python3 create_kyc_indexes.py
+  python scripts/create_kyc_indexes.py
 """
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import asyncio
 
