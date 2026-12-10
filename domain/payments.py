@@ -78,6 +78,7 @@ class PaymentAttempt(BaseModel):
     # versiones viejas de la app que todavía piden estos campos por nombre.
     stripePaymentIntentId: Optional[str] = None
     stripeClientSecret: Optional[str] = None
+    stripeAtomicEligible: bool = False
 
     # Manual payment fields (transfers, etc.)
     sendsSmsNotification: bool = (

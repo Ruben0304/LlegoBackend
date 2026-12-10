@@ -16,6 +16,7 @@ from services.courier_access import require_courier
 from services.payments.enabled_methods import ENABLED_PAYMENT_METHOD_TYPES
 from services.payments_service import payment_service
 from utils.graphql_auth import apply_optional_jwt, require_role
+from utils.rate_limit import rate_limit_graphql
 from utils.serialization import to_strawberry_dict
 
 from .types import (
@@ -24,7 +25,7 @@ from .types import (
     OverrideCashKycPayload,
     PaymentAttemptType,
     PaymentType,
-    QvaPayPaymentResult,
+    # DESACTIVADO-QVAPAY: QvaPayPaymentResult,
     RetryCashKycPayload,
     StartCashKycByAccountInput,
     StartCashKycInput,
@@ -177,6 +178,7 @@ Si algún campo no está disponible en la imagen, usa valores por defecto razona
         user_id = info.context.get("user_id")
         if not user_id:
             raise Exception("Usuario no autenticado")
+        rate_limit_graphql(info, "payments_write")  # 30/min por usuario
 
         try:
             attempt = await payment_service.initiate_payment(
@@ -224,6 +226,7 @@ Si algún campo no está disponible en la imagen, usa valores por defecto razona
         user_id = info.context.get("user_id")
         if not user_id:
             raise Exception("Usuario no autenticado")
+        rate_limit_graphql(info, "payments_write")  # 30/min por usuario
 
         try:
             attempt = await payment_service.confirm_payment_sent(
@@ -559,75 +562,76 @@ Si algún campo no está disponible en la imagen, usa valores por defecto razona
         except ValueError as e:
             raise Exception(str(e))
 
-    # ============================================
-    # QvaPay Payment Mutations
-    # ============================================
+    # DESACTIVADO-QVAPAY: mutation initiateQvapayPayment comentada a propósito.
+    # # ============================================
+    # # QvaPay Payment Mutations
+    # # ============================================
 
-    @strawberry.mutation(description="Iniciar pago con QvaPay para un pedido")
-    async def initiate_qvapay_payment(
-        self, info: Info, orderId: str, jwt: str
-    ) -> QvaPayPaymentResult:
-        """
-        Crea un invoice en QvaPay para la orden indicada.
+    # @strawberry.mutation(description="Iniciar pago con QvaPay para un pedido")
+    # async def initiate_qvapay_payment(
+    #     self, info: Info, orderId: str, jwt: str
+    # ) -> QvaPayPaymentResult:
+    #     """
+    #     Crea un invoice en QvaPay para la orden indicada.
 
-        Retorna una `paymentUrl` que el cliente debe abrir en un WebView o browser
-        para completar el pago. Una vez pagado, QvaPay notifica al backend
-        automáticamente y la orden pasa a `accepted`.
+    #     Retorna una `paymentUrl` que el cliente debe abrir en un WebView o browser
+    #     para completar el pago. Una vez pagado, QvaPay notifica al backend
+    #     automáticamente y la orden pasa a `accepted`.
 
-        Solo disponible si la sucursal tiene `acceptsQvapay = true`.
-        """
-        if "qvapay" not in ENABLED_PAYMENT_METHOD_TYPES:
-            raise Exception("QvaPay no está disponible temporalmente")
+    #     Solo disponible si la sucursal tiene `acceptsQvapay = true`.
+    #     """
+    #     if "qvapay" not in ENABLED_PAYMENT_METHOD_TYPES:
+    #         raise Exception("QvaPay no está disponible temporalmente")
 
-        apply_optional_jwt(jwt, info)
-        user_id = info.context.get("user_id")
-        if not user_id:
-            raise Exception("Usuario no autenticado")
+    #     apply_optional_jwt(jwt, info)
+    #     user_id = info.context.get("user_id")
+    #     if not user_id:
+    #         raise Exception("Usuario no autenticado")
 
-        from repositories import branches_repo, orders_repo
-        from repositories.payout_repository import payouts_repo
-        from repositories.qvapay_repository import qvapay_invoices_repo
-        from services.payments.qvapay_service import QvaPayService
+    #     from repositories import branches_repo, orders_repo
+    #     from repositories.payout_repository import payouts_repo
+    #     from repositories.qvapay_repository import qvapay_invoices_repo
+    #     from services.payments.qvapay_service import QvaPayService
 
-        order = await orders_repo.get_by_id(orderId)
-        if not order:
-            raise Exception("Pedido no encontrado")
-        if str(order.customerId) != user_id:
-            raise Exception("No autorizado")
+    #     order = await orders_repo.get_by_id(orderId)
+    #     if not order:
+    #         raise Exception("Pedido no encontrado")
+    #     if str(order.customerId) != user_id:
+    #         raise Exception("No autorizado")
 
-        payable_statuses = {"pending_payment"}
-        if order.status.value not in payable_statuses:
-            raise Exception(
-                f"El pedido no está en un estado que permita pago: {order.status.value}"
-            )
+    #     payable_statuses = {"pending_payment"}
+    #     if order.status.value not in payable_statuses:
+    #         raise Exception(
+    #             f"El pedido no está en un estado que permita pago: {order.status.value}"
+    #         )
 
-        branch = await branches_repo.get_by_id(str(order.branchId))
-        if not branch:
-            raise Exception("Sucursal no encontrada")
-        if not branch.acceptsQvapay:
-            raise Exception("Esta sucursal no acepta pagos con QvaPay")
+    #     branch = await branches_repo.get_by_id(str(order.branchId))
+    #     if not branch:
+    #         raise Exception("Sucursal no encontrada")
+    #     if not branch.acceptsQvapay:
+    #         raise Exception("Esta sucursal no acepta pagos con QvaPay")
 
-        svc = QvaPayService(
-            invoices_repo=qvapay_invoices_repo,
-            payouts_repo=payouts_repo,
-        )
-        try:
-            result = await svc.create_invoice(
-                order_id=orderId,
-                branch_id=str(order.branchId),
-                business_id=str(order.businessId),
-                amount=order.total,
-                description=f"Pedido #{order.orderNumber}",
-            )
-        except RuntimeError as e:
-            raise Exception(str(e))
+    #     svc = QvaPayService(
+    #         invoices_repo=qvapay_invoices_repo,
+    #         payouts_repo=payouts_repo,
+    #     )
+    #     try:
+    #         result = await svc.create_invoice(
+    #             order_id=orderId,
+    #             branch_id=str(order.branchId),
+    #             business_id=str(order.businessId),
+    #             amount=order.total,
+    #             description=f"Pedido #{order.orderNumber}",
+    #         )
+    #     except RuntimeError as e:
+    #         raise Exception(str(e))
 
-        return QvaPayPaymentResult(
-            paymentUrl=result.url,
-            transactionUuid=result.transaction_uuid,
-            amount=result.amount,
-            orderId=orderId,
-        )
+    #     return QvaPayPaymentResult(
+    #         paymentUrl=result.url,
+    #         transactionUuid=result.transaction_uuid,
+    #         amount=result.amount,
+    #         orderId=orderId,
+    #     )
 
     # ============================================
     # TronDealer Payment Mutations

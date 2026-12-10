@@ -18,13 +18,13 @@ más debería requerir cambios.
 from typing import Dict
 
 from services.payments.providers.base import DigitalPaymentProvider
-from services.payments.providers.qvapay_provider import QvaPayProvider
-from services.payments.providers.stripe_provider import StripeProvider
+# DESACTIVADO-QVAPAY: from services.payments.providers.qvapay_provider import QvaPayProvider
+# DESACTIVADO-STRIPE: from services.payments.providers.stripe_provider import StripeProvider
 from services.payments.providers.trondealer_provider import TronDealerProvider
 
 ALL_DIGITAL_PROVIDERS: Dict[str, DigitalPaymentProvider] = {
-    "stripe": StripeProvider(),
-    "qvapay": QvaPayProvider(),
+    # DESACTIVADO-STRIPE: "stripe": StripeProvider(),
+    # DESACTIVADO-QVAPAY: "qvapay": QvaPayProvider(),
     # Clave = PaymentMethod.method ("usdt"), no el nombre del proveedor.
     "usdt": TronDealerProvider(),
 }

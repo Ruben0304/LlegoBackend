@@ -157,10 +157,10 @@ class PaymentAttemptType:
 
     # Wallet transaction references
     walletTransactionId: Optional[str] = strawberry.field(
-        description="User wallet transaction ID"
+        description="User wallet transaction ID", deprecation_reason="La wallet se eliminó; ya no se rellena."
     )
     businessWalletTransactionId: Optional[str] = strawberry.field(
-        description="Business wallet transaction ID"
+        description="Business wallet transaction ID", deprecation_reason="La wallet se eliminó; ya no se rellena."
     )
     commissionTransactionId: Optional[str] = strawberry.field(
         description="Commission transaction ID"

@@ -15,11 +15,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 
-from clients.mongodb_client import get_database
+# DESACTIVADO-QVAPAY (lo usaba la transferencia automática): from clients.mongodb_client import get_database
 from core.config import settings
 from domain.crypto_payments import PendingPayout
 from repositories.payout_repository import payouts_repo
-from services.payments.qvapay_transfer_service import qvapay_transfer_service
+# DESACTIVADO-QVAPAY: from services.payments.qvapay_transfer_service import qvapay_transfer_service
 
 logger = logging.getLogger(__name__)
 
@@ -159,73 +159,74 @@ async def confirm_payout(payout_id: str, body: ConfirmPayoutRequest):
     transfer_transaction: Optional[str] = None
     transfer_notes = body.notes or ""
     
-    # Attempt automatic QvaPay transfer if enabled
-    if (
-        body.auto_transfer
-        and payout_before.gateway == "qvapay"
-        and settings.qvapay_platform_pin
-    ):
-        try:
-            # Fetch branch to get qvapayUsername
-            db = get_database()
-            branch = await db.branches.find_one({"_id": payout_before.branchId})
+    # DESACTIVADO-QVAPAY: desactivado a propósito (ver «DESACTIVADO-QVAPAY» para reactivarlo)
+    # # Attempt automatic QvaPay transfer if enabled
+    # if (
+    #     body.auto_transfer
+    #     and payout_before.gateway == "qvapay"
+    #     and settings.qvapay_platform_pin
+    # ):
+    #     try:
+    #         # Fetch branch to get qvapayUsername
+    #         db = get_database()
+    #         branch = await db.branches.find_one({"_id": payout_before.branchId})
             
-            if not branch:
-                logger.warning(
-                    "Branch not found for payout id=%s branch_id=%s",
-                    payout_id,
-                    str(payout_before.branchId),
-                )
-            elif not branch.get("qvapayUsername"):
-                logger.warning(
-                    "Branch has no qvapayUsername configured id=%s",
-                    str(payout_before.branchId),
-                )
-            else:
-                qvapay_username = branch["qvapayUsername"]
-                business_name = branch.get("name", "Negocio")
+    #         if not branch:
+    #             logger.warning(
+    #                 "Branch not found for payout id=%s branch_id=%s",
+    #                 payout_id,
+    #                 str(payout_before.branchId),
+    #             )
+    #         elif not branch.get("qvapayUsername"):
+    #             logger.warning(
+    #                 "Branch has no qvapayUsername configured id=%s",
+    #                 str(payout_before.branchId),
+    #             )
+    #         else:
+    #             qvapay_username = branch["qvapayUsername"]
+    #             business_name = branch.get("name", "Negocio")
                 
-                # Attempt transfer
-                logger.info(
-                    "Attempting automatic QvaPay transfer payout=%s to=%s amount=%s",
-                    payout_id,
-                    qvapay_username,
-                    payout_before.amount,
-                )
+    #             # Attempt transfer
+    #             logger.info(
+    #                 "Attempting automatic QvaPay transfer payout=%s to=%s amount=%s",
+    #                 payout_id,
+    #                 qvapay_username,
+    #                 payout_before.amount,
+    #             )
                 
-                transfer_result = await qvapay_transfer_service.transfer_to_business(
-                    amount=payout_before.amount,
-                    qvapay_username=qvapay_username,
-                    description=f"Pago por orden {str(payout_before.orderId)[:8]} - {business_name}",
-                    pin=settings.qvapay_platform_pin,
-                )
+    #             transfer_result = await qvapay_transfer_service.transfer_to_business(
+    #                 amount=payout_before.amount,
+    #                 qvapay_username=qvapay_username,
+    #                 description=f"Pago por orden {str(payout_before.orderId)[:8]} - {business_name}",
+    #                 pin=settings.qvapay_platform_pin,
+    #             )
                 
-                transfer_transaction = transfer_result.transaction
-                transfer_notes = (
-                    f"Transferencia automática QvaPay: {transfer_transaction}\n"
-                    f"Destinatario: {qvapay_username}\n"
-                    f"{transfer_notes}"
-                )
+    #             transfer_transaction = transfer_result.transaction
+    #             transfer_notes = (
+    #                 f"Transferencia automática QvaPay: {transfer_transaction}\n"
+    #                 f"Destinatario: {qvapay_username}\n"
+    #                 f"{transfer_notes}"
+    #             )
                 
-                logger.info(
-                    "QvaPay auto-transfer successful payout=%s transaction=%s",
-                    payout_id,
-                    transfer_transaction,
-                )
+    #             logger.info(
+    #                 "QvaPay auto-transfer successful payout=%s transaction=%s",
+    #                 payout_id,
+    #                 transfer_transaction,
+    #             )
                 
-        except Exception as exc:
-            # Log error but don't fail the confirmation
-            # Admin can retry manually or transfer outside the system
-            logger.error(
-                "QvaPay auto-transfer failed payout=%s error=%s",
-                payout_id,
-                str(exc),
-            )
-            transfer_notes = (
-                f"⚠️ Transferencia automática falló: {str(exc)}\n"
-                f"Requiere transferencia manual.\n"
-                f"{transfer_notes}"
-            )
+    #     except Exception as exc:
+    #         # Log error but don't fail the confirmation
+    #         # Admin can retry manually or transfer outside the system
+    #         logger.error(
+    #             "QvaPay auto-transfer failed payout=%s error=%s",
+    #             payout_id,
+    #             str(exc),
+    #         )
+    #         transfer_notes = (
+    #             f"⚠️ Transferencia automática falló: {str(exc)}\n"
+    #             f"Requiere transferencia manual.\n"
+    #             f"{transfer_notes}"
+    #         )
     
     # Confirm the payout
     payout = await payouts_repo.confirm(

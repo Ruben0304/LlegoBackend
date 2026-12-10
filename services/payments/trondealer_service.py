@@ -56,6 +56,13 @@ async def _publish_branch_order_changed(order_id) -> None:
         logger.warning("No se pudo publicar el pedido %s a su sucursal: %s", order_id, exc)
 
 
+def _is_expected_token(token: Optional[str]) -> bool:
+    """El payload documenta `token` como simbolo ("USDT"); se acepta tambien el
+    contrato TRC20 configurado por si TronDealer lo envia. Nada mas."""
+    token = (token or "").strip()
+    return token.upper() == "USDT" or token == settings.trondealer_usdt_contract
+
+
 # ---------------------------------------------------------------------------
 # Pydantic schemas for TronDealer API interaction
 # ---------------------------------------------------------------------------
@@ -221,7 +228,18 @@ class TronDealerService:
         # 2. HMAC signature validation
         self._verify_signature(raw_body, signature_header)
 
-        # 3. Monto: el deposito debe cubrir expectedAmount (con tolerancia de
+        # 3. Token: solo cuenta USDT (simbolo o contrato TRC20); un token sin valor
+        # enviado a la direccion no es un pago.
+        if not _is_expected_token(payload.token):
+            logger.warning(
+                "TronDealer webhook ignored: unexpected token=%r address=%s txhash=%s",
+                payload.token,
+                payload.address,
+                payload.txhash,
+            )
+            return False
+
+        # 4. Monto: el deposito debe cubrir expectedAmount (con tolerancia de
         # redondeo). Si llega menos, no se completa el pago ni se genera payout:
         # el pedido queda para revision de un admin.
         received = parse_amount(payload.amount)
@@ -270,7 +288,7 @@ class TronDealerService:
         if is_underpaid(received, existing.expectedAmount):
             return await self._handle_underpayment(existing, payload, received)
 
-        # 4. Idempotency: atomic mark_completed on PENDING wallet
+        # 5. Idempotency: atomic mark_completed on PENDING wallet
         wallet = await self._wallets.mark_completed(
             address=payload.address,
             received_amount=received,
@@ -296,7 +314,7 @@ class TronDealerService:
             payload.txhash,
         )
 
-        # 5. Mark order as PAID (same pattern as payments_service.py)
+        # 6. Mark order as PAID (same pattern as payments_service.py)
         db = get_database()
         order_doc = await db.orders.find_one({"_id": wallet.orderId}, {"status": 1})
         current_status = (order_doc or {}).get("status")
@@ -319,7 +337,7 @@ class TronDealerService:
         )
         await _publish_branch_order_changed(wallet.orderId)
 
-        # 6. Register pending payout
+        # 7. Register pending payout
         payout = PendingPayout(
             _id=ObjectId(),
             orderId=wallet.orderId,
@@ -404,17 +422,12 @@ class TronDealerService:
         """
         Verify HMAC-SHA256 signature of the raw request body.
         TronDealer sends the hex digest in X-TronDealer-Signature.
-        Skip if trondealer_webhook_secret is not configured (dev mode).
+        Falla cerrado: sin trondealer_webhook_secret se rechaza en cualquier entorno.
         """
         secret = settings.trondealer_webhook_secret
-        if not secret and settings.environment != "development":
+        if not secret:
             # Sin secreto, cualquiera podía mandar un "pago confirmado" falso
             raise ValueError("Webhook sin secreto configurado: se rechaza")
-        if not secret:
-            logger.debug(
-                "TronDealer webhook signature check skipped (no secret configured)."
-            )
-            return
 
         if not signature_header:
             raise ValueError("Missing X-TronDealer-Signature header.")

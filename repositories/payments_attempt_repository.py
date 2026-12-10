@@ -4,9 +4,36 @@ from datetime import datetime
 from typing import List, Optional, Dict, Any, Tuple
 
 from bson import ObjectId
+from pymongo.errors import DuplicateKeyError
 
 from clients.mongodb_client import get_database
 from domain.payments import PaymentAttempt, PaymentAttemptStatus
+
+# Estados en los que el intento sigue "vivo" (ocupa el pedido). Los finales
+# (completed, failed, expired, cancelled, refunded) liberan el pedido.
+ACTIVE_ATTEMPT_STATUSES = {
+    PaymentAttemptStatus.PENDING.value,
+    PaymentAttemptStatus.PROCESSING.value,
+    PaymentAttemptStatus.AWAITING_PROOF.value,
+    PaymentAttemptStatus.AWAITING_BUSINESS.value,
+    PaymentAttemptStatus.AWAITING_DELIVERY.value,
+    PaymentAttemptStatus.AWAITING_KYC.value,
+    PaymentAttemptStatus.DISPUTED.value,
+    PaymentAttemptStatus.REFUND_REQUESTED.value,
+    PaymentAttemptStatus.REFUND_PROCESSING.value,
+}
+
+# Estados que solo se pueden cancelar sin riesgo: el cliente todavía NO ha
+# declarado haber pagado. Los demás activos tienen dinero de por medio y los
+# resuelve una persona (no se cancelan automáticamente).
+REUSABLE_ATTEMPT_STATUSES = {
+    PaymentAttemptStatus.PENDING.value,
+    PaymentAttemptStatus.AWAITING_PROOF.value,
+    PaymentAttemptStatus.AWAITING_KYC.value,
+}
+
+# Nombre del índice único parcial que reserva el pedido para un solo intento.
+ACTIVE_ATTEMPT_UNIQUE_INDEX = "idx_payment_attempt_order_active_unique"
 
 
 class PaymentAttemptRepository:
@@ -46,6 +73,72 @@ class PaymentAttemptRepository:
         await collection.insert_one(doc)
         return payment_attempt
 
+    async def reserve(self, payment_attempt: PaymentAttempt) -> PaymentAttempt:
+        """Reserva el pedido para este intento insertándolo en Mongo.
+
+        Es lo que garantiza un único intento activo por pedido (índice único
+        parcial sobre orderId limitado a ACTIVE_ATTEMPT_STATUSES). Si otro
+        intento ya ocupaba el pedido, devuelve ese en vez del nuevo y NUNCA se
+        llega a llamar al proveedor externo con el intento perdedor.
+        """
+        try:
+            return await self.create(payment_attempt)
+        except DuplicateKeyError:
+            pass
+
+        existing = await self.get_active_by_order_id(str(payment_attempt.orderId))
+        if existing:
+            return existing
+        # El choque no fue con un intento activo (otra conexión lo acaba de
+        # cerrar): se reintenta una vez; si vuelve a chocar, falla claro.
+        try:
+            return await self.create(payment_attempt)
+        except DuplicateKeyError:
+            raise ValueError("Ya existe un pago en curso para este pedido")
+
+    async def cancel_if_reusable(self, attempt_id: str, reason: str) -> bool:
+        """Compare-and-set: cancela el intento SOLO si sigue en un estado
+        reutilizable. Devuelve True si este llamador fue quien lo canceló."""
+        collection = self._get_collection()
+        now = datetime.utcnow()
+        result = await collection.update_one(
+            {
+                "_id": self._to_object_id(attempt_id),
+                "status": {"$in": sorted(REUSABLE_ATTEMPT_STATUSES)},
+            },
+            {
+                "$set": {
+                    "status": PaymentAttemptStatus.CANCELLED.value,
+                    "failedReason": reason,
+                    "updatedAt": now,
+                }
+            },
+        )
+        return result.modified_count == 1
+
+    async def save_provider_result(self, payment_attempt: PaymentAttempt) -> PaymentAttempt:
+        """Persiste en el intento ya reservado el resultado del proveedor
+        (referencia, payload, campos legacy y estado). Nunca inserta."""
+        collection = self._get_collection()
+        doc = payment_attempt.model_dump(by_alias=True)
+        update_data = {
+            "status": doc["status"],
+            "providerReference": doc.get("providerReference"),
+            "providerPayload": doc.get("providerPayload"),
+            "stripePaymentIntentId": doc.get("stripePaymentIntentId"),
+            "stripeClientSecret": doc.get("stripeClientSecret"),
+            "stripeAtomicEligible": doc.get("stripeAtomicEligible", False),
+            "failedReason": doc.get("failedReason"),
+            "updatedAt": datetime.utcnow(),
+        }
+        result = await collection.update_one(
+            {"_id": self._to_object_id(payment_attempt.id)},
+            {"$set": update_data},
+        )
+        if result.matched_count != 1:
+            raise ValueError("Intento de pago reservado no encontrado")
+        return payment_attempt
+
     async def get_by_id(self, attempt_id: str) -> Optional[PaymentAttempt]:
         """Get payment attempt by ID."""
         collection = self._get_collection()
@@ -64,26 +157,19 @@ class PaymentAttemptRepository:
         return [self._doc_to_payment_attempt(doc) async for doc in cursor]
 
     async def get_active_by_order_id(self, order_id: str) -> Optional[PaymentAttempt]:
-        """Get the active (non-final) payment attempt for an order."""
+        """Get the active payment attempt for an order."""
         collection = self._get_collection()
-        final_statuses = [
-            PaymentAttemptStatus.COMPLETED.value,
-            PaymentAttemptStatus.FAILED.value,
-            PaymentAttemptStatus.EXPIRED.value,
-            PaymentAttemptStatus.CANCELLED.value,
-            PaymentAttemptStatus.REFUNDED.value,
-        ]
         doc = await collection.find_one(
             {
                 "orderId": self._to_object_id(order_id),
-                "status": {"$nin": final_statuses},
+                "status": {"$in": sorted(ACTIVE_ATTEMPT_STATUSES)},
             }
         )
         return self._doc_to_payment_attempt(doc) if doc else None
 
     async def cancel_open_attempts_for_order(self, order_id: str) -> int:
-        """Cancela los intentos del pedido en los que el cliente todavia NO ha
-        declarado haber pagado (pending/awaiting_proof/awaiting_kyc/awaiting_delivery).
+        """Cancela los intentos del pedido reutilizables (pending/awaiting_proof/
+        awaiting_kyc/awaiting_delivery).
 
         Los intentos con dinero de por medio (awaiting_business, processing,
         disputed, completed...) no se tocan: los resuelve una persona.
@@ -388,6 +474,17 @@ async def create_payment_indexes():
     collection = db["payment_attempts"]
 
     await collection.create_index("orderId")
+    # Un solo intento activo por pedido. partialFilterExpression con $in exige
+    # MongoDB 6+ (misma regla que en clients/mongodb_client.py).
+    await collection.create_index(
+        "orderId",
+        unique=True,
+        name=ACTIVE_ATTEMPT_UNIQUE_INDEX,
+        partialFilterExpression={
+            "status": {"$in": sorted(ACTIVE_ATTEMPT_STATUSES)}
+        },
+        background=True,
+    )
     await collection.create_index("stripePaymentIntentId", sparse=True)
     await collection.create_index([("status", 1), ("expiresAt", 1)])
     await collection.create_index("createdAt")

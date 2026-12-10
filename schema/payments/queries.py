@@ -71,6 +71,11 @@ class PaymentMethodQuery:
             payment_methods = await payment_methods_repo.get_by_ids(
                 branch.paymentMethodIds
             )
+            # Sin cuentas bancarias la transferencia no se puede pagar: no se ofrece
+            if not branch.accounts:
+                payment_methods = [
+                    pm for pm in payment_methods if pm.method.lower() != "transfer"
+                ]
         else:
             payment_methods = await payment_methods_repo.get_all()
 

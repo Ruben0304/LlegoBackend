@@ -1,13 +1,13 @@
 """Payment service for handling payment processing logic."""
 
-import asyncio
+# DESACTIVADO-STRIPE: import asyncio (solo lo usaba la cancelación del PaymentIntent)
 import logging
 import mimetypes
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any, Dict, Optional, Tuple
 
-import stripe
+# DESACTIVADO-STRIPE: import stripe
 from bson import ObjectId
 
 from clients.mongodb_client import get_database
@@ -19,7 +19,10 @@ from repositories import (
     businesses_repo,
     users_repo,
 )
-from repositories.payments_attempt_repository import PaymentAttemptRepository
+from repositories.payments_attempt_repository import (
+    REUSABLE_ATTEMPT_STATUSES as _REUSABLE_ATTEMPT_STATUSES,
+    PaymentAttemptRepository,
+)
 from services.access_checker import access_checker
 from services.payments import support as payments_support
 from services.payments.enabled_methods import ENABLED_PAYMENT_METHOD_TYPES
@@ -38,8 +41,7 @@ from utils.currency import branch_accepts_currency, normalize_currency
 
 logger = logging.getLogger(__name__)
 
-# Initialize Stripe
-stripe.api_key = settings.stripe_secret_key
+# DESACTIVADO-STRIPE: stripe.api_key = settings.stripe_secret_key
 
 
 class PaymentService:
@@ -66,6 +68,12 @@ class PaymentService:
     @staticmethod
     def _to_object_id(value: Optional[str]):
         return payments_support.to_object_id(value)
+
+    @staticmethod
+    def _existing_attempt_status(attempt: PaymentAttempt) -> str:
+        # El repo devuelve el status ya como string (use_enum_values); los repos
+        # falsos de los tests devuelven el enum.
+        return getattr(attempt.status, "value", attempt.status)
 
     @staticmethod
     def _map_provider_error_code(provider_error: Optional[str]) -> Optional[str]:
@@ -263,14 +271,11 @@ class PaymentService:
         # conexion o reabrio la app), se reutiliza en vez de fallar: antes el
         # cliente quedaba sin poder volver a la pantalla de transferencia y el
         # pedido se cancelaba con el dinero posiblemente ya enviado.
+        # La garantia real es el indice unico parcial de payment_attempts: aqui
+        # solo se camina el caso comun sin carrera.
         existing = await self.payment_attempts_repo.get_active_by_order_id(order_id)
         if existing:
-            reusable_statuses = {
-                PaymentAttemptStatus.PENDING,
-                PaymentAttemptStatus.AWAITING_PROOF,
-                PaymentAttemptStatus.AWAITING_KYC,
-            }
-            if existing.status not in reusable_statuses:
+            if self._existing_attempt_status(existing) not in _REUSABLE_ATTEMPT_STATUSES:
                 raise ValueError(
                     "Ya enviaste el pago de este pedido. "
                     "El negocio lo esta verificando."
@@ -278,12 +283,15 @@ class PaymentService:
             if str(existing.paymentMethodId) == str(payment_method_id):
                 await self._update_order_payment_attempt(order_id, str(existing.id))
                 return existing
-            # Cambio de metodo antes de declarar el pago: se descarta el anterior.
-            await self.payment_attempts_repo.update_status(
-                str(existing.id),
-                PaymentAttemptStatus.CANCELLED,
-                failedReason="Reemplazado por otro metodo de pago",
-            )
+            # Cambio de metodo antes de declarar el pago: CAS, se cancela solo si
+            # sigue reutilizable (otra peticion pudo declararlo entre medias).
+            if not await self.payment_attempts_repo.cancel_if_reusable(
+                str(existing.id), "Reemplazado por otro metodo de pago"
+            ):
+                raise ValueError(
+                    "Ya enviaste el pago de este pedido. "
+                    "El negocio lo esta verificando."
+                )
 
         # Get payment method
         payment_method = await self._get_payment_method(payment_method_id)
@@ -366,19 +374,34 @@ class PaymentService:
         if method_type in DIGITAL_PAYMENT_PROVIDERS:
             # Grupo A: proveedores de pago digital externos (stripe, qvapay,
             # trondealer, futuro tropipay). Agregar uno nuevo no toca esta rama.
-            payment_attempt = await DIGITAL_PAYMENT_PROVIDERS[method_type].initiate(
-                payment_attempt, order, payment_method, user_id
-            )
-
-        elif method_type == "wallet":
-            # Process wallet payment immediately
-            payment_attempt = await self._process_wallet_payment(
-                payment_attempt, order, payment_method, user_id
-            )
+            # Se persiste PENDING ANTES de hablar con el proveedor: si el
+            # proceso muere a mitad, el intento queda reservado y un reintento
+            # del mismo id no crea un segundo cobro (Stripe va con idempotency_key).
+            reserved = await self._reserve_attempt(payment_attempt)
+            if reserved is not payment_attempt:
+                # Carrera perdida: se devuelve el intento ganador sin llamar al proveedor.
+                await self._update_order_payment_attempt(order_id, str(reserved.id))
+                return reserved
+            try:
+                payment_attempt = await DIGITAL_PAYMENT_PROVIDERS[method_type].initiate(
+                    payment_attempt, order, payment_method, user_id
+                )
+            except Exception:
+                payment_attempt.status = PaymentAttemptStatus.FAILED
+                payment_attempt.failedReason = "Error al iniciar el pago con el proveedor"
+                await self.payment_attempts_repo.save_provider_result(payment_attempt)
+                raise
+            # El resultado del proveedor se actualiza sobre el mismo documento,
+            # nunca se inserta un segundo intento.
+            await self.payment_attempts_repo.save_provider_result(payment_attempt)
 
         elif method_type == "transfer":
             # Manual transfer - wait for proof
             payment_attempt.status = PaymentAttemptStatus.AWAITING_PROOF
+            reserved = await self._reserve_attempt(payment_attempt)
+            if reserved is not payment_attempt:
+                await self._update_order_payment_attempt(order_id, str(reserved.id))
+                return reserved
 
         elif method_type == "cash":
             payment_attempt = await self._apply_cash_kyc_policy(
@@ -386,12 +409,13 @@ class PaymentService:
                 order=order,
                 user_id=user_id,
             )
+            reserved = await self._reserve_attempt(payment_attempt)
+            if reserved is not payment_attempt:
+                await self._update_order_payment_attempt(order_id, str(reserved.id))
+                return reserved
 
         else:
             raise ValueError(f"Método de pago no soportado: {method_type}")
-
-        # Save payment attempt
-        await self.payment_attempts_repo.create(payment_attempt)
 
         # Update order with current payment attempt
         await self._update_order_payment_attempt(order_id, attempt_id)
@@ -409,6 +433,22 @@ class PaymentService:
             await order_service.extend_payment_deadline(order_id)
 
         return payment_attempt
+
+    async def _reserve_attempt(self, attempt: PaymentAttempt) -> PaymentAttempt:
+        """Reserva el pedido para `attempt` (indice unico parcial). Devuelve el mismo
+        objeto si ganó; si otra peticion ya ocupaba el pedido, devuelve el intento
+        existente cuando es el mismo metodo y sigue reutilizable. Nunca DuplicateKeyError."""
+        reserved = await self.payment_attempts_repo.reserve(attempt)
+        if str(reserved.id) == str(attempt.id):
+            return attempt
+        if (
+            str(reserved.paymentMethodId) != str(attempt.paymentMethodId)
+            or self._existing_attempt_status(reserved) not in _REUSABLE_ATTEMPT_STATUSES
+        ):
+            raise ValueError(
+                "Ya enviaste el pago de este pedido. El negocio lo esta verificando."
+            )
+        return reserved
 
     async def _apply_cash_kyc_policy(
         self,
@@ -1058,173 +1098,6 @@ class PaymentService:
             "reason": reason,
         }
 
-    async def _process_wallet_payment(
-        self,
-        payment_attempt: PaymentAttempt,
-        order: dict,
-        payment_method: dict,
-        user_id: str,
-    ) -> PaymentAttempt:
-        """Process an immediate wallet payment."""
-        db = get_database()
-
-        # Get user and verify balance
-        user = await self._get_user(user_id)
-        if not user:
-            raise ValueError("Usuario no encontrado")
-
-        user_wallet = user.get("wallet", {"local": 0, "usd": 0})
-        currency = payment_attempt.currency
-        user_balance = float(user_wallet.get(currency, 0))
-
-        if user_balance < payment_attempt.totalAmount:
-            payment_attempt.status = PaymentAttemptStatus.FAILED
-            payment_attempt.failedReason = "Saldo insuficiente"
-            return payment_attempt
-
-        # Get branch
-        branch = await self._get_branch(order.get("branchId"))
-        if not branch:
-            raise ValueError("Sucursal no encontrada")
-
-        # Get platform
-        platform = await self._get_platform()
-
-        # Calculate amounts
-        amount_to_business = payment_attempt.subtotal + payment_attempt.deliveryFee
-        commission = payment_attempt.commissionAmount
-
-        # Atomic debit from user wallet
-        try:
-            user_id_obj = ObjectId(user_id)
-        except Exception:
-            user_id_obj = user_id
-
-        result = await db.users.update_one(
-            {
-                "_id": user_id_obj,
-                f"wallet.{currency}": {"$gte": payment_attempt.totalAmount},
-            },
-            {"$inc": {f"wallet.{currency}": -payment_attempt.totalAmount}},
-        )
-
-        if result.modified_count == 0:
-            payment_attempt.status = PaymentAttemptStatus.FAILED
-            payment_attempt.failedReason = (
-                "Saldo insuficiente o modificación concurrente"
-            )
-            return payment_attempt
-
-        # Credit branch wallet
-        branch_id = order.get("branchId")
-        await db.branches.update_one(
-            {"_id": self._to_object_id(branch_id)},
-            {"$inc": {f"wallet.{currency}": amount_to_business}},
-        )
-
-        # Credit platform wallet (commission)
-        if commission > 0:
-            await db.platform.update_one(
-                {"_id": "platform"},
-                {
-                    "$inc": {
-                        f"wallet.{currency}": commission,
-                        "totalCommissionsCollected": commission
-                        if currency == "usd"
-                        else 0,
-                    }
-                },
-            )
-
-        # Create transaction records
-        now = datetime.utcnow()
-
-        # User debit transaction
-        user_tx_id = ObjectId()
-        user_tx = {
-            "_id": user_tx_id,
-            "fromOwnerId": self._to_object_id(user_id),
-            "fromOwnerType": "user",
-            "toOwnerId": self._to_object_id(order.get("branchId")),
-            "toOwnerType": "branch",
-            "amount": amount_to_business,
-            "currency": currency,
-            "type": "order_payment",
-            "status": "completed",
-            "description": f"Pago pedido #{order.get('orderNumber', '')}",
-            "metadata": {
-                "orderId": str(order.get("_id")),
-                "paymentAttemptId": payment_attempt.id,
-            },
-            "createdAt": now,
-            "completedAt": now,
-        }
-        await db.wallet_transactions.insert_one(user_tx)
-
-        # Business credit transaction
-        business_tx_id = ObjectId()
-        business_tx = {
-            "_id": business_tx_id,
-            "fromOwnerId": self._to_object_id(user_id),
-            "fromOwnerType": "user",
-            "toOwnerId": self._to_object_id(order.get("branchId")),
-            "toOwnerType": "branch",
-            "amount": amount_to_business,
-            "currency": currency,
-            "type": "order_received",
-            "status": "completed",
-            "description": f"Recibido pedido #{order.get('orderNumber', '')}",
-            "metadata": {
-                "orderId": str(order.get("_id")),
-                "paymentAttemptId": payment_attempt.id,
-            },
-            "createdAt": now,
-            "completedAt": now,
-        }
-        await db.wallet_transactions.insert_one(business_tx)
-
-        # Commission transaction
-        commission_tx_id = ObjectId()
-        if commission > 0:
-            commission_tx = {
-                "_id": commission_tx_id,
-                "fromOwnerId": self._to_object_id(user_id),
-                "fromOwnerType": "user",
-                "toOwnerId": "platform",
-                "toOwnerType": "platform",
-                "amount": commission,
-                "currency": currency,
-                "type": "commission",
-                "status": "completed",
-                "description": f"Comisión pedido #{order.get('orderNumber', '')}",
-                "metadata": {
-                    "orderId": str(order.get("_id")),
-                    "paymentAttemptId": payment_attempt.id,
-                },
-                "createdAt": now,
-                "completedAt": now,
-            }
-            await db.wallet_transactions.insert_one(commission_tx)
-
-        # Update platform stats
-        await db.platform.update_one(
-            {"_id": "platform"}, {"$inc": {"totalOrdersProcessed": 1}}
-        )
-
-        # Update payment attempt
-        payment_attempt.status = PaymentAttemptStatus.COMPLETED
-        payment_attempt.completedAt = now
-        payment_attempt.walletTransactionId = str(user_tx_id)
-        payment_attempt.businessWalletTransactionId = str(business_tx_id)
-        payment_attempt.commissionTransactionId = (
-            str(commission_tx_id) if commission > 0 else None
-        )
-
-        # Update order payment status
-        await self._complete_order_payment(str(order.get("_id")), payment_attempt.id)
-
-        return payment_attempt
-
     async def confirm_payment_sent(
         self, payment_attempt_id: str, user_id: str, proof_url: Optional[str] = None
     ) -> PaymentAttempt:
@@ -1469,72 +1342,10 @@ class PaymentService:
             payment_attempt_id, delivery_person_id
         )
 
-        # For cash payments, we need to credit the business wallet
-        # The cash is physically with the delivery person, but we record it
-        await self._process_cash_payment_completion(attempt, order)
-
         # Complete order payment
         await self._complete_order_payment(attempt.orderId, payment_attempt_id)
 
         return updated
-
-    async def _process_cash_payment_completion(
-        self, attempt: PaymentAttempt, order: dict
-    ):
-        """Process the wallet transactions for a completed cash payment."""
-        db = get_database()
-        now = datetime.utcnow()
-
-        # For cash payments, we record the transaction but money flows physically
-        # Create transaction records for tracking
-
-        amount_to_business = attempt.subtotal + attempt.deliveryFee
-        commission = attempt.commissionAmount
-        currency = attempt.currency
-
-        # Record business received (they'll get cash from delivery person)
-        business_tx = {
-            "_id": ObjectId(),
-            "fromOwnerId": self._to_object_id(order.get("customerId")),
-            "fromOwnerType": "user",
-            "toOwnerId": self._to_object_id(order.get("branchId")),
-            "toOwnerType": "branch",
-            "amount": amount_to_business,
-            "currency": currency,
-            "type": "cash_payment",
-            "status": "completed",
-            "description": f"Pago efectivo pedido #{order.get('orderNumber', '')}",
-            "metadata": {
-                "orderId": str(order.get("_id")),
-                "paymentAttemptId": attempt.id,
-                "paymentMethod": "cash",
-            },
-            "createdAt": now,
-            "completedAt": now,
-        }
-        await db.wallet_transactions.insert_one(business_tx)
-
-        # Commission is owed to platform (to be settled later)
-        if commission > 0:
-            commission_tx = {
-                "_id": ObjectId(),
-                "fromOwnerId": self._to_object_id(order.get("branchId")),
-                "fromOwnerType": "branch",
-                "toOwnerId": "platform",
-                "toOwnerType": "platform",
-                "amount": commission,
-                "currency": currency,
-                "type": "commission_owed",
-                "status": "pending",  # Will be settled when business pays platform
-                "description": f"Comisión pendiente pedido #{order.get('orderNumber', '')}",
-                "metadata": {
-                    "orderId": str(order.get("_id")),
-                    "paymentAttemptId": attempt.id,
-                },
-                "createdAt": now,
-                "completedAt": None,
-            }
-            await db.wallet_transactions.insert_one(commission_tx)
 
     async def dispute_payment(
         self, payment_attempt_id: str, user_id: str, reason: str
@@ -1621,9 +1432,7 @@ class PaymentService:
         payment_method = await self._get_payment_method(attempt.paymentMethodId)
         method_type = payment_method.get("method", "").lower() if payment_method else ""
 
-        if method_type == "wallet":
-            return await self._process_wallet_refund(attempt)
-        elif method_type in ALL_DIGITAL_PROVIDERS:
+        if method_type in ALL_DIGITAL_PROVIDERS:
             # Usa el mapa SIN gatear: un pago viejo de un proveedor hoy dormido
             # debe poder seguir reembolsándose.
             return await ALL_DIGITAL_PROVIDERS[method_type].refund(attempt)
@@ -1634,86 +1443,24 @@ class PaymentService:
                 PaymentAttemptStatus.REFUND_PROCESSING,
             )
 
-    async def _process_wallet_refund(self, attempt: PaymentAttempt) -> PaymentAttempt:
-        """Process a wallet refund."""
-        db = get_database()
-        order = await self._get_order(attempt.orderId)
-        now = datetime.utcnow()
+    # DESACTIVADO-STRIPE: handle_stripe_webhook comentado a propósito.
+    # async def handle_stripe_webhook(
+    #     self, payment_intent_id: str, event_type: str, event_id: str
+    # ) -> Optional[PaymentAttempt]:
+    #     """
+    #     Handle Stripe webhook for order payments.
 
-        currency = attempt.currency
-        refund_amount = (
-            attempt.subtotal + attempt.deliveryFee
-        )  # Refund without commission
+    #     Delgado a StripeProvider.handle_confirmed_event — la lógica vive ahí
+    #     (services/payments/providers/stripe_provider.py). Este método se
+    #     mantiene con la misma firma para no tocar api/endpoints/stripe_payments.py.
 
-        # Debit from business wallet
-        try:
-            branch_id = ObjectId(order.get("branchId"))
-        except Exception:
-            branch_id = order.get("branchId")
-
-        result = await db.branches.update_one(
-            {"_id": branch_id, f"wallet.{currency}": {"$gte": refund_amount}},
-            {"$inc": {f"wallet.{currency}": -refund_amount}},
-        )
-
-        if result.modified_count == 0:
-            raise ValueError("El negocio no tiene saldo suficiente para el reembolso")
-
-        # Credit user wallet
-        try:
-            user_id = ObjectId(order.get("customerId"))
-        except Exception:
-            user_id = order.get("customerId")
-
-        await db.users.update_one(
-            {"_id": user_id}, {"$inc": {f"wallet.{currency}": refund_amount}}
-        )
-
-        # Create refund transaction
-        refund_tx_id = ObjectId()
-        refund_tx = {
-            "_id": refund_tx_id,
-            "fromOwnerId": self._to_object_id(order.get("branchId")),
-            "fromOwnerType": "branch",
-            "toOwnerId": self._to_object_id(order.get("customerId")),
-            "toOwnerType": "user",
-            "amount": refund_amount,
-            "currency": currency,
-            "type": "refund",
-            "status": "completed",
-            "description": f"Reembolso pedido #{order.get('orderNumber', '')}",
-            "metadata": {
-                "orderId": str(order.get("_id")),
-                "paymentAttemptId": attempt.id,
-                "originalAmount": attempt.totalAmount,
-            },
-            "createdAt": now,
-            "completedAt": now,
-        }
-        await db.wallet_transactions.insert_one(refund_tx)
-
-        # Update payment attempt
-        return await self.payment_attempts_repo.complete_refund(
-            attempt.id, refund_amount, str(refund_tx_id)
-        )
-
-    async def handle_stripe_webhook(
-        self, payment_intent_id: str, event_type: str
-    ) -> Optional[PaymentAttempt]:
-        """
-        Handle Stripe webhook for order payments.
-
-        Delgado a StripeProvider.handle_confirmed_event — la lógica vive ahí
-        (services/payments/providers/stripe_provider.py). Este método se
-        mantiene con la misma firma para no tocar api/endpoints/stripe_payments.py.
-
-        Args:
-            payment_intent_id: Stripe Payment Intent ID
-            event_type: Stripe event type
-        """
-        return await ALL_DIGITAL_PROVIDERS["stripe"].handle_confirmed_event(
-            {"payment_intent_id": payment_intent_id, "event_type": event_type}
-        )
+    #     Args:
+    #         payment_intent_id: Stripe Payment Intent ID
+    #         event_type: Stripe event type
+    #     """
+    #     return await ALL_DIGITAL_PROVIDERS["stripe"].handle_confirmed_event(
+    #         {"payment_intent_id": payment_intent_id, "event_type": event_type, "event_id": event_id}
+    #     )
 
     async def _update_order_payment_attempt(self, order_id: str, attempt_id: str):
         """Update order with current payment attempt ID."""
@@ -1859,14 +1606,14 @@ class PaymentService:
                 f"No se puede cancelar un pago en estado: {attempt.status}"
             )
 
-        # If Stripe, cancel the Payment Intent
-        if attempt.stripePaymentIntentId:
-            try:
-                await asyncio.to_thread(
-                    stripe.PaymentIntent.cancel, attempt.stripePaymentIntentId
-                )
-            except stripe.error.StripeError as e:
-                logger.warning(f"Could not cancel Stripe PI: {e}")
+        # DESACTIVADO-STRIPE: cancelar el PaymentIntent de Stripe al cancelar el intento.
+        # if attempt.stripePaymentIntentId:
+        #     try:
+        #         await asyncio.to_thread(
+        #             stripe.PaymentIntent.cancel, attempt.stripePaymentIntentId
+        #         )
+        #     except stripe.error.StripeError as e:
+        #         logger.warning(f"Could not cancel Stripe PI: {e}")
 
         return await self.payment_attempts_repo.update_status(
             payment_attempt_id,

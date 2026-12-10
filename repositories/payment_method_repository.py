@@ -1,4 +1,5 @@
 """Payment method repository for database operations."""
+import re
 from typing import List, Optional, Dict, Any
 from bson import ObjectId
 from clients import get_database
@@ -57,7 +58,7 @@ class PaymentMethodRepository:
         """Get payment method by unique code (case-insensitive)."""
         db = get_database()
         payment_method = await db[self.collection_name].find_one(
-            {"code": {"$regex": f"^{code}$", "$options": "i"}}
+            {"code": {"$regex": f"^{re.escape(code)}$", "$options": "i"}}
         )
         return (
             PaymentMethod(**self._convert_id(payment_method))

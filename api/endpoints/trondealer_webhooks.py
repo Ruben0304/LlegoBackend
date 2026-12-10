@@ -16,6 +16,7 @@ from pydantic import BaseModel, ValidationError
 from repositories.trondealer_repository import trondealer_wallets_repo
 from repositories.payout_repository import payouts_repo
 from services.payments.trondealer_service import TronDealerService, TronDealerWebhookPayload
+from utils.client_ip import get_client_ip
 
 logger = logging.getLogger(__name__)
 
@@ -46,11 +47,7 @@ async def trondealer_webhook(
     """
     raw_body = await request.body()
 
-    # Extract client IP (behind proxy: use X-Forwarded-For first)
-    client_ip: str = (
-        request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
-        or (request.client.host if request.client else "")
-    )
+    client_ip = get_client_ip(request)
 
     try:
         body_json = await request.json()
