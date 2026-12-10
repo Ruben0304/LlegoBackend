@@ -299,7 +299,7 @@ async def test_network_timeout_fails_token_without_deactivation(platform):
     if platform == "IOS":
         service.apns_configured = True
         service._get_apns_token = lambda: "test.jwt"
-        service._get_apns_url = lambda: "https://api.sandbox.push.apple.com"
+        service._get_apns_url = lambda environment=None: "https://api.sandbox.push.apple.com"
     client = FakeClient([TimeoutError("network timeout")])
     deactivate = AsyncMock()
     with patch("services.push_notification_service.httpx.AsyncClient", return_value=client), \

@@ -258,8 +258,9 @@ def test_location_ping_does_not_repeat_status_pushes(service, publishers, monkey
     service._send_order_status_update_to_business.assert_awaited_once()
 
 
+@pytest.mark.parametrize("status", [OrderStatus.ON_THE_WAY, OrderStatus.PAYMENT_IN_PROGRESS])
 def test_delivery_location_ping_does_not_publish_branch_order_updated(
-    service, publishers, monkeypatch
+    service, publishers, monkeypatch, status
 ):
     """updateDeliveryLocation llega cada ~10 s por pedido activo
     (AppMensajeros, MapScreen.kt LOCATION_PUSH_INTERVAL_MS): no debe reenviar
@@ -268,7 +269,7 @@ def test_delivery_location_ping_does_not_publish_branch_order_updated(
     from schema.orders.inputs import UpdateDeliveryLocationInput
 
     courier = SimpleNamespace(id=str(ObjectId()))
-    order = make_order(OrderStatus.ON_THE_WAY, deliveryPersonId=courier.id)
+    order = make_order(status, deliveryPersonId=courier.id)
     order_id = str(order.id)
 
     monkeypatch.setattr(mutations, "require_auth", lambda jwt, info: USER_ID)
@@ -280,6 +281,9 @@ def test_delivery_location_ping_does_not_publish_branch_order_updated(
     monkeypatch.setattr(mutations, "_redis_set_courier_presence", lambda *a, **k: None)
     monkeypatch.setattr(mutations.order_locations_repo, "create", AsyncMock())
     monkeypatch.setattr(mutations.orders_repo, "get_by_id", AsyncMock(return_value=order))
+    monkeypatch.setattr(
+        mutations.orders_repo, "courier_holds_order", AsyncMock(return_value=True)
+    )
     monkeypatch.setattr(mutations, "order_service", service)
     service.delivery_repo = SimpleNamespace(get_by_id=AsyncMock(return_value=None))
     tracking = AsyncMock()
@@ -306,6 +310,33 @@ def test_delivery_location_ping_does_not_publish_branch_order_updated(
     assert tracking.await_count == 3
     assert live_map.await_count == 3
     assert live_map.await_args.args[0] == order_id
+
+
+@pytest.mark.parametrize("status,assigned", [
+    (OrderStatus.ON_THE_WAY, False),
+    (OrderStatus.MODIFIED_BY_STORE, True),
+    (OrderStatus.PENDING_ACCEPTANCE, True),
+    (OrderStatus.DELIVERED, True),
+    (OrderStatus.CANCELLED, True),
+])
+def test_delivery_location_rejects_unassigned_before_side_effects(monkeypatch, status, assigned):
+    import pytest
+    import schema.orders.mutations as mutations
+    from schema.orders.inputs import UpdateDeliveryLocationInput
+
+    courier = SimpleNamespace(id=str(ObjectId()))
+    order = make_order(status, deliveryPersonId=courier.id if assigned else str(ObjectId()))
+    monkeypatch.setattr(mutations, "require_auth", lambda jwt, info: USER_ID)
+    monkeypatch.setattr(mutations, "require_courier", AsyncMock(return_value=courier))
+    monkeypatch.setattr(mutations.orders_repo, "get_by_id", AsyncMock(return_value=order))
+    location = AsyncMock()
+    monkeypatch.setattr(mutations.delivery_persons_repo, "update_location", location)
+    with pytest.raises(Exception, match="no está activo") as error:
+        run(mutations.OrderMutation().update_delivery_location(
+            info=None, input=UpdateDeliveryLocationInput(orderId=str(order.id), latitude=23, longitude=-82), jwt="token"
+        ))
+    assert error.value.extensions["code"] == "ORDER_NOT_ACTIVE"
+    location.assert_not_awaited()
 
 
 # ---------------------------------------------------------------------------

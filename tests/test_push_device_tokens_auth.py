@@ -27,10 +27,31 @@ from core.config import settings
 from repositories.device_token_repository import device_token_repo
 from services.push_notification_service import push_service
 from utils.auth import create_access_token
+from utils.rate_limit import limiter, rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
 
 ADMIN_KEY = "test-admin-key-push"
 ADMIN_HEADERS = {"Authorization": f"Bearer {ADMIN_KEY}"}
 PUSH_BODY = {"title": "Hola", "body": "Mundo"}
+
+
+def test_device_registration_limits_each_route():
+    app = FastAPI()
+    app.state.limiter = limiter
+    app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
+    app.include_router(device_tokens.router)
+    limiter.reset()
+    try:
+        with TestClient(app) as client, \
+             patch.object(device_token_repo, "create_or_update", AsyncMock()), \
+             patch.object(device_token_repo, "deactivate", AsyncMock(return_value=True)):
+            for _ in range(20):
+                assert client.post("/api/device-tokens/register", json={"token": "a" * 64}).status_code == 200
+                assert client.delete("/api/device-tokens/unregister", params={"token": "a" * 64}).status_code == 200
+            assert client.post("/api/device-tokens/register", json={"token": "a" * 64}).status_code == 429
+            assert client.delete("/api/device-tokens/unregister", params={"token": "a" * 64}).status_code == 429
+    finally:
+        limiter.reset()
 
 # (metodo, ruta, kwargs) de todo lo que debe ser solo para ops.
 OPS_ENDPOINTS = [
@@ -147,3 +168,56 @@ def test_register_and_unregister_stay_public(client):
     assert unreg.status_code == 200, unreg.text
     create.assert_awaited_once()
     deactivate.assert_awaited_once()
+
+
+# ---- registerDeviceToken: el dueño del token sale solo del JWT (hallazgo #20) ----
+
+def _registrar_mutation(jwt):
+    import asyncio
+    from datetime import datetime
+
+    import schema.business_types.mutations as bt_mutations
+    from domain.business_types import DeviceToken
+    from schema.business_types.types import DevicePlatformEnum, RegisterDeviceTokenInput
+
+    ahora = datetime(2026, 11, 1)
+    guardado = DeviceToken(_id="507f1f77bcf86cd799439099", token="t" * 64, platform="IOS", createdAt=ahora, updatedAt=ahora)
+    info = MagicMock()
+    info.context = {"user_id": None, "user_role": None, "request": None}
+    with patch.object(settings, "jwt_secret", "test-jwt-secret-push"), \
+         patch.object(device_token_repo, "create_or_update", AsyncMock(return_value=guardado)) as create:
+        asyncio.run(
+            bt_mutations.BusinessTypeMutation().register_device_token(
+                info, RegisterDeviceTokenInput(token="t" * 64, platform=DevicePlatformEnum.IOS), jwt=jwt
+            )
+        )
+    return create.await_args.args[0]["userId"]
+
+
+def test_register_mutation_toma_el_dueno_del_jwt_y_sin_sesion_desvincula():
+    uid = "507f1f77bcf86cd799439011"
+    with patch.object(settings, "jwt_secret", "test-jwt-secret-push"):
+        token = create_access_token({"user_id": uid, "role": "customer"})
+    assert _registrar_mutation(token) == uid
+    assert _registrar_mutation(None) is None
+    assert _registrar_mutation("jwt-invalido") is None
+
+
+def test_create_or_update_cambia_de_dueno_solo_con_el_userid_recibido(caplog):
+    import asyncio
+    import logging
+    from datetime import datetime
+
+    from bson import ObjectId
+
+    viejo, nuevo = ObjectId(), ObjectId()
+    doc = {"_id": ObjectId(), "token": "t" * 64, "userId": viejo, "platform": "IOS",
+           "isActive": True, "createdAt": datetime(2026, 1, 1), "updatedAt": datetime(2026, 1, 1)}
+    col = MagicMock(find_one=AsyncMock(return_value=doc), update_one=AsyncMock())
+    db = MagicMock()
+    db.__getitem__.return_value = col
+    with patch("repositories.device_token_repository.get_database", return_value=db), \
+         caplog.at_level(logging.INFO, logger="repositories.device_token_repository"):
+        asyncio.run(device_token_repo.create_or_update({"token": "t" * 64, "platform": "IOS", "userId": str(nuevo)}))
+    assert col.update_one.await_args.args[1]["$set"]["userId"] == nuevo
+    assert "dueño" in caplog.text

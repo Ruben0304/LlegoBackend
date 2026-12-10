@@ -46,9 +46,4 @@ tests/test_feed_para_ti_scoring.py::test_basado_busquedas_prioritizes_search_aff
 tests/test_feed_para_ti_scoring.py::test_para_ti_prioritizes_affinity_and_filters_by_radius
 tests/test_feed_para_ti_scoring.py::test_te_podria_gustar_prioritizes_adjacent_affinity_without_repeating
 
-# Son scripts manuales (`python tests/test_qvapay_webhook.py`) que apuntan a un backend en
-# localhost:8000; como tests son `async def` sin marcador de pytest-asyncio. Candidatos a
-# moverse a scripts/ o a convertirse en tests reales.
-tests/test_qvapay_webhook.py::test_cancel_callback
-tests/test_qvapay_webhook.py::test_success_callback
-tests/test_qvapay_webhook.py::test_webhook
+# DESACTIVADO-QVAPAY: tests/test_qvapay_webhook.py está comentado entero.

@@ -78,6 +78,7 @@ class FakeOrderRepo:
         extra_set_fields=None,
         expected_status=None,
         require_expired_deadline=False,
+        expected_delivery_person_id=None,
     ):
         current = self.orders.get(str(order_id))
         if not current:

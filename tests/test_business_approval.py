@@ -107,7 +107,7 @@ def registry(monkeypatch):
     monkeypatch.setattr(
         repositories.payment_methods_repo,
         "get_by_ids",
-        AsyncMock(return_value=[SimpleNamespace(id=PAYMENT_METHOD_ID)]),
+        AsyncMock(return_value=[SimpleNamespace(id=PAYMENT_METHOD_ID, method="cash")]),
     )
     approved = AsyncMock(return_value=False)
     monkeypatch.setattr(business_mutations, "is_merchant_approved", approved)
@@ -157,6 +157,38 @@ def test_register_business_with_approved_request_is_born_approved(registry):
     assert business.approvedAt is not None
     assert result.approvalStatus == "approved"
     assert result.isActive is True
+
+
+@pytest.mark.parametrize("approved", [False, True])
+def test_register_business_branch_inherits_active_and_registers_location(registry, approved):
+    registry.merchant_approved.return_value = approved
+    _register(_jwt("customer"))
+    branch = business_mutations.branches_repo.create.await_args.args[0]
+    assert branch.isActive is approved
+    business_mutations.store_locations_repo.upsert.assert_awaited_once_with(
+        store_id=str(branch.id), longitude=-82.38, latitude=23.13, active=approved
+    )
+
+
+@pytest.mark.parametrize("approved", [False, True])
+def test_register_multiple_branches_inherit_active_and_register_location(registry, approved):
+    registry.merchant_approved.return_value = approved
+    run(
+        business_mutations.BusinessMutation().register_multiple_businesses(
+            info=_info(),
+            businesses_input=[
+                RegisterBusinessWithBranchesInput(
+                    business=CreateBusinessInput(name="Uno"), branches=[_branch_input()]
+                )
+            ],
+            jwt=_jwt("customer"),
+        )
+    )
+    branch = business_mutations.branches_repo.create.await_args.args[0]
+    assert branch.isActive is approved
+    business_mutations.store_locations_repo.upsert.assert_awaited_once_with(
+        store_id=str(branch.id), longitude=-82.38, latitude=23.13, active=approved
+    )
 
 
 def test_register_multiple_businesses_follow_the_same_rule(registry):

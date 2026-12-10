@@ -26,9 +26,39 @@ class FakeInsertResult:
         self.inserted_id = inserted_id
 
 
+class _FakeCursor:
+    def __init__(self, docs):
+        self._docs = list(docs)
+
+    def limit(self, n):
+        self._docs = self._docs[:n]
+        return self
+
+    async def to_list(self, length=None):
+        docs = self._docs if length is None else self._docs[:length]
+        return [dict(d) for d in docs]
+
+
 class FakeUsersCollection:
     def __init__(self, docs):
         self.docs = docs
+
+    @staticmethod
+    def _matches(doc, query):
+        import re
+
+        for field, expected in query.items():
+            value = doc.get(field)
+            if isinstance(expected, dict) and "$regex" in expected:
+                flags = re.IGNORECASE if expected.get("$options") == "i" else 0
+                if re.match(expected["$regex"], value or "", flags) is None:
+                    return False
+            elif value != expected:
+                return False
+        return True
+
+    def find(self, query, collation=None, hint=None):
+        return _FakeCursor(doc for doc in self.docs if self._matches(doc, query))
 
     async def find_one(self, query):
         for doc in self.docs:
@@ -69,17 +99,25 @@ def load_auth_repository_class():
         raise RuntimeError("get_database should be patched in tests")
 
     fake_clients.get_database = _placeholder_get_database
+    original_clients = sys.modules.get("clients")
     sys.modules["clients"] = fake_clients
-
-    module_path = (
-        Path(__file__).resolve().parents[1] / "repositories" / "auth_repository.py"
-    )
-    spec = importlib.util.spec_from_file_location(
-        "auth_repository_under_test", module_path
-    )
-    module = importlib.util.module_from_spec(spec)
-    assert spec and spec.loader
-    spec.loader.exec_module(module)
+    try:
+        module_path = (
+            Path(__file__).resolve().parents[1] / "repositories" / "auth_repository.py"
+        )
+        spec = importlib.util.spec_from_file_location(
+            "auth_repository_under_test", module_path
+        )
+        module = importlib.util.module_from_spec(spec)
+        assert spec and spec.loader
+        spec.loader.exec_module(module)
+    finally:
+        # No ensuciar sys.modules para el resto de la suite: otros tests importan
+        # `clients.mongodb_client` y fallarían con el módulo falso.
+        if original_clients is None:
+            sys.modules.pop("clients", None)
+        else:
+            sys.modules["clients"] = original_clients
     return module.AuthRepository, module
 
 

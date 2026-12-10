@@ -108,7 +108,7 @@ class InMemoryOrders:
         self.order = Order.model_validate(data)
         return self.order.model_copy(deep=True)
 
-    async def clear_delivery_person(self, order_id):
+    async def clear_delivery_person(self, order_id, **_):
         data = self.order.model_dump(by_alias=True)
         data["deliveryPersonId"] = None
         self.order = Order.model_validate(data)
@@ -377,7 +377,7 @@ def test_busy_couriers_are_the_ones_with_an_active_order(monkeypatch):
     assert field == "deliveryPersonId"
     assert query["deliveryPersonId"] == {"$in": [free, busy]}
     assert set(query["status"]["$in"]) == {
-        "awaiting_delivery_acceptance", "pending_payment", "accepted",
+        "awaiting_delivery_acceptance", "pending_payment", "payment_in_progress", "accepted",
         "preparing", "ready_for_pickup", "on_the_way",
     }
     assert run(orders_repo.get_delivery_person_ids_with_active_order([])) == set()
@@ -431,12 +431,12 @@ def test_online_couriers_are_read_from_redis_presence(monkeypatch):
 
             return Pipe()
 
-    monkeypatch.setattr(courier_presence, "redis_client", FakeRedis())
+    monkeypatch.setattr(courier_presence._rl, "redis_client", FakeRedis())
     assert courier_presence.fetch_online_couriers_sync() == {
         "aaa": (-82.38, 23.13),
         "bbb": None,
     }
-    monkeypatch.setattr(courier_presence, "redis_client", None)
+    monkeypatch.setattr(courier_presence._rl, "redis_client", None)
     assert courier_presence.fetch_online_couriers_sync() == {}
 
 

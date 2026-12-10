@@ -156,11 +156,11 @@ def test_dashboard_stats_exige_acceso_al_negocio(monkeypatch):
 # ---------------------------------------------------------------- login
 
 
-def test_login_frena_tras_10_intentos_con_el_mismo_correo(monkeypatch):
+def test_login_frena_tras_8_fallos_con_el_mismo_correo_e_ip(monkeypatch):
     monkeypatch.setattr(auth_mutations, "auth_repo", SimpleNamespace(authenticate_user=AsyncMock(return_value=None)))
     m = auth_mutations.AuthMutation()
     entrada = SimpleNamespace(email="Victima@x.com", password="mala")
-    for _ in range(10):
+    for _ in range(8):  # login_fail_pair: 8 fallos/min por IP+correo
         with pytest.raises(Exception, match="Invalid email or password"):
             asyncio.run(m.login(info=_info(), input=entrada))
     with pytest.raises(Exception, match="Demasiados intentos"):
@@ -195,11 +195,32 @@ def test_codigo_de_entrega_se_bloquea_tras_5_fallos(monkeypatch):
 
     class Coleccion:
         async def find_one(self, filtro):
-            return contador.get(filtro["_id"])
+            doc = contador.get(filtro["_id"])
+            if doc is None:
+                return None
+            limite = (filtro.get("failed") or {}).get("$lt")
+            if limite is not None and doc["failed"] >= limite:
+                return None
+            return doc
 
         async def update_one(self, filtro, cambio, upsert=False):
-            doc = contador.setdefault(filtro["_id"], {"failed": 0})
-            doc["failed"] += cambio["$inc"]["failed"]
+            contador.setdefault(filtro["_id"], {"failed": 0})
+
+        async def find_one_and_update(self, filtro, cambio, upsert=False, return_document=None):
+            key = filtro["_id"]
+            doc = contador.get(key)
+            creado = doc is None
+            if doc is None:
+                if not upsert:
+                    return None
+                doc = contador.setdefault(key, {"failed": 0})
+            limite = (filtro.get("failed") or {}).get("$lt")
+            if limite is not None and doc["failed"] >= limite:
+                return None
+            before = None if creado else doc.copy()  # como Mongo: el upsert que crea devuelve None
+            if "$inc" in cambio:
+                doc["failed"] += cambio["$inc"]["failed"]
+            return doc.copy() if return_document is not None else before
 
     with patch("clients.mongodb_client.get_database", return_value={"delivery_code_attempts": Coleccion()}):
         for _ in range(5):
@@ -227,7 +248,32 @@ def test_soporte_desbloquea_el_codigo_de_entrega(monkeypatch):
 
     class Coleccion:
         async def find_one(self, filtro):
-            return contador.get(filtro["_id"])
+            doc = contador.get(filtro["_id"])
+            if doc is None:
+                return None
+            limite = (filtro.get("failed") or {}).get("$lt")
+            if limite is not None and doc["failed"] >= limite:
+                return None
+            return doc
+
+        async def update_one(self, filtro, cambio, upsert=False):
+            contador.setdefault(filtro["_id"], {"failed": 0})
+
+        async def find_one_and_update(self, filtro, cambio, upsert=False, return_document=None):
+            key = filtro["_id"]
+            doc = contador.get(key)
+            creado = doc is None
+            if doc is None:
+                if not upsert:
+                    return None
+                doc = contador.setdefault(key, {"failed": 0})
+            limite = (filtro.get("failed") or {}).get("$lt")
+            if limite is not None and doc["failed"] >= limite:
+                return None
+            before = None if creado else doc.copy()  # como Mongo: el upsert que crea devuelve None
+            if "$inc" in cambio:
+                doc["failed"] += cambio["$inc"]["failed"]
+            return doc.copy() if return_document is not None else before
 
         async def delete_one(self, filtro):
             contador.pop(filtro["_id"], None)
@@ -242,7 +288,7 @@ def test_soporte_desbloquea_el_codigo_de_entrega(monkeypatch):
         asyncio.run(servicio.unlock_delivery_code("pedido1", "El cliente confirmó por teléfono"))
         asyncio.run(servicio._check_delivery_code("pedido1", pedido, "4821"))
 
-    assert "pedido1" not in contador
+    assert contador["pedido1"]["failed"] == 0
     assert comentarios[0].author.value == "system"
     assert "El cliente confirmó por teléfono" in comentarios[0].message
 

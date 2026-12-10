@@ -21,10 +21,13 @@ os.environ.setdefault("AWS_ENDPOINT_URL", "http://localhost")
 os.environ.setdefault("AWS_SECRET_ACCESS_KEY", "test")
 os.environ.setdefault("S3_BUCKET_NAME", "test")
 
+import hashlib
+import hmac
+
 import pytest
 from bson import ObjectId
 
-import services.payments.qvapay_service as qvapay_module
+# DESACTIVADO-QVAPAY: import services.payments.qvapay_service as qvapay_module
 import services.payments.trondealer_service as trondealer_module
 from core.config import settings
 from domain.crypto_payments import (
@@ -36,7 +39,7 @@ from domain.crypto_payments import (
 from domain.orders import OrderStatus
 from repositories import orders_repo
 from services.payments import webhook_amounts
-from services.payments.qvapay_service import QvaPayService, QvaPayWebhookPayload
+# DESACTIVADO-QVAPAY: from services.payments.qvapay_service import QvaPayService, QvaPayWebhookPayload
 from services.payments.trondealer_service import (
     TronDealerService,
     TronDealerWebhookPayload,
@@ -97,6 +100,11 @@ def db():
     return fake
 
 
+# El webhook de TronDealer falla cerrado: sin secreto y firma válida no procesa nada.
+WEBHOOK_SECRET = "test-webhook-secret"
+_FIRMA = hmac.new(WEBHOOK_SECRET.encode(), b"{}", hashlib.sha256).hexdigest()
+
+
 @pytest.fixture
 def flag():
     return AsyncMock()
@@ -106,119 +114,120 @@ def flag():
 def no_external_checks(monkeypatch, db, flag):
     monkeypatch.setattr(settings, "qvapay_webhook_secret", "")
     monkeypatch.setattr(settings, "qvapay_platform_pin", "")
-    monkeypatch.setattr(settings, "trondealer_webhook_secret", "")
+    monkeypatch.setattr(settings, "trondealer_webhook_secret", WEBHOOK_SECRET)
     monkeypatch.setattr(settings, "trondealer_allowed_ips", "")
-    monkeypatch.setattr(qvapay_module, "get_database", lambda: db)
+    # DESACTIVADO-QVAPAY: monkeypatch.setattr(qvapay_module, "get_database", lambda: db)
     monkeypatch.setattr(trondealer_module, "get_database", lambda: db)
-    monkeypatch.setattr(qvapay_module, "flag_underpaid_order", flag)
+    # DESACTIVADO-QVAPAY: monkeypatch.setattr(qvapay_module, "flag_underpaid_order", flag)
     monkeypatch.setattr(trondealer_module, "flag_underpaid_order", flag)
 
 
-# ------------------------------------------------------------------ QvaPay
+# DESACTIVADO-QVAPAY: tests de QvaPay comentados (el código está desactivado).
+# # ------------------------------------------------------------------ QvaPay
 
 
-def _invoice(status=QvaPayInvoiceStatus.PENDING, amount=25.0, invoiced=None):
-    return QvaPayInvoice(
-        _id=ObjectId(), orderId=ORDER_ID, branchId=ObjectId(), businessId=ObjectId(),
-        transactionUuid="uuid-1", remoteId=str(ORDER_ID), amount=amount,
-        invoicedAmount=invoiced, description="Pedido #1", status=status,
-    )
+# def _invoice(status=QvaPayInvoiceStatus.PENDING, amount=25.0, invoiced=None):
+#     return QvaPayInvoice(
+#         _id=ObjectId(), orderId=ORDER_ID, branchId=ObjectId(), businessId=ObjectId(),
+#         transactionUuid="uuid-1", remoteId=str(ORDER_ID), amount=amount,
+#         invoicedAmount=invoiced, description="Pedido #1", status=status,
+#     )
 
 
-def _qvapay(invoice):
-    invoices = SimpleNamespace(
-        get_by_transaction_uuid=AsyncMock(return_value=invoice),
-        mark_completed=AsyncMock(return_value=invoice),
-        mark_underpaid=AsyncMock(return_value=invoice),
-    )
-    payouts = SimpleNamespace(create=AsyncMock())
-    return QvaPayService(invoices_repo=invoices, payouts_repo=payouts), invoices, payouts
+# def _qvapay(invoice):
+#     invoices = SimpleNamespace(
+#         get_by_transaction_uuid=AsyncMock(return_value=invoice),
+#         mark_completed=AsyncMock(return_value=invoice),
+#         mark_underpaid=AsyncMock(return_value=invoice),
+#     )
+#     payouts = SimpleNamespace(create=AsyncMock())
+#     return QvaPayService(invoices_repo=invoices, payouts_repo=payouts), invoices, payouts
 
 
-def _qvapay_payload(amount):
-    return QvaPayWebhookPayload(
-        transaction_uuid="uuid-1", remote_id=str(ORDER_ID), amount=amount,
-        status="paid", signed=True, created_at="2026-10-01T00:00:00Z",
-        updated_at="2026-10-01T00:00:00Z",
-    )
+# def _qvapay_payload(amount):
+#     return QvaPayWebhookPayload(
+#         transaction_uuid="uuid-1", remote_id=str(ORDER_ID), amount=amount,
+#         status="paid", signed=True, created_at="2026-10-01T00:00:00Z",
+#         updated_at="2026-10-01T00:00:00Z",
+#     )
 
 
-@pytest.mark.parametrize("amount", ["25.00", "24.99", "30"])
-def test_qvapay_full_payment_completes_order_and_creates_payout(db, flag, amount):
-    svc, invoices, payouts = _qvapay(_invoice())
+# @pytest.mark.parametrize("amount", ["25.00", "24.99", "30"])
+# def test_qvapay_full_payment_completes_order_and_creates_payout(db, flag, amount):
+#     svc, invoices, payouts = _qvapay(_invoice())
 
-    assert asyncio.run(svc.handle_webhook(_qvapay_payload(amount), None)) is True
+#     assert asyncio.run(svc.handle_webhook(_qvapay_payload(amount), None)) is True
 
-    invoices.mark_completed.assert_awaited_once_with("uuid-1", received_amount=float(amount))
-    invoices.mark_underpaid.assert_not_awaited()
-    assert db.orders.update_one.await_args.args[1]["$set"]["paymentStatus"] == "completed"
-    assert payouts.create.await_args.args[0].amount == float(amount)
-    flag.assert_not_awaited()
-
-
-@pytest.mark.parametrize("amount,received", [("10.00", 10.0), ("24.98", 24.98), ("abc", None)])
-def test_qvapay_underpayment_flags_order_without_payment_or_payout(db, flag, amount, received):
-    svc, invoices, payouts = _qvapay(_invoice())
-
-    assert asyncio.run(svc.handle_webhook(_qvapay_payload(amount), None)) is True
-
-    invoices.mark_underpaid.assert_awaited_once_with("uuid-1", received)
-    invoices.mark_completed.assert_not_awaited()
-    db.orders.update_one.assert_not_awaited()
-    payouts.create.assert_not_awaited()
-    order_id, reason = flag.await_args.args
-    assert order_id == str(ORDER_ID)
-    assert "25.00" in reason and "QvaPay" in reason
+#     invoices.mark_completed.assert_awaited_once_with("uuid-1", received_amount=float(amount))
+#     invoices.mark_underpaid.assert_not_awaited()
+#     assert db.orders.update_one.await_args.args[1]["$set"]["paymentStatus"] == "completed"
+#     assert payouts.create.await_args.args[0].amount == float(amount)
+#     flag.assert_not_awaited()
 
 
-def test_qvapay_compares_against_invoiced_amount_in_test_mode(db, flag):
-    # Con QVAPAY_TEST_AMOUNT la factura se cobra por 1.00 aunque el pedido valga 25.
-    svc, invoices, payouts = _qvapay(_invoice(amount=25.0, invoiced=1.0))
+# @pytest.mark.parametrize("amount,received", [("10.00", 10.0), ("24.98", 24.98), ("abc", None)])
+# def test_qvapay_underpayment_flags_order_without_payment_or_payout(db, flag, amount, received):
+#     svc, invoices, payouts = _qvapay(_invoice())
 
-    assert asyncio.run(svc.handle_webhook(_qvapay_payload("1.00"), None)) is True
+#     assert asyncio.run(svc.handle_webhook(_qvapay_payload(amount), None)) is True
 
-    invoices.mark_completed.assert_awaited_once()
-    flag.assert_not_awaited()
-
-
-@pytest.mark.parametrize(
-    "status", [QvaPayInvoiceStatus.COMPLETED, QvaPayInvoiceStatus.UNDERPAID]
-)
-def test_qvapay_duplicate_webhooks_are_ignored(db, flag, status):
-    svc, invoices, payouts = _qvapay(_invoice(status=status))
-
-    assert asyncio.run(svc.handle_webhook(_qvapay_payload("25.00"), None)) is False
-
-    invoices.mark_completed.assert_not_awaited()
-    invoices.mark_underpaid.assert_not_awaited()
-    payouts.create.assert_not_awaited()
-    flag.assert_not_awaited()
+#     invoices.mark_underpaid.assert_awaited_once_with("uuid-1", received)
+#     invoices.mark_completed.assert_not_awaited()
+#     db.orders.update_one.assert_not_awaited()
+#     payouts.create.assert_not_awaited()
+#     order_id, reason = flag.await_args.args
+#     assert order_id == str(ORDER_ID)
+#     assert "25.00" in reason and "QvaPay" in reason
 
 
-def test_qvapay_create_invoice_stores_invoiced_amount(monkeypatch):
-    monkeypatch.setattr(settings, "qvapay_app_id", "app")
-    monkeypatch.setattr(settings, "qvapay_app_secret", "secret")
-    monkeypatch.setattr(settings, "qvapay_test_amount", 1.0)
-    response = MagicMock(status_code=200)
-    response.json.return_value = {
-        "app_id": "app", "amount": 1.0, "description": "d", "remote_id": str(ORDER_ID),
-        "transaction_uuid": "uuid-1", "url": "https://qvapay.com/pay/uuid-1",
-    }
-    http = AsyncMock()
-    http.post = AsyncMock(return_value=response)
-    http.__aenter__.return_value = http
-    svc, invoices, _ = _qvapay(None)
-    invoices.create = AsyncMock()
+# def test_qvapay_compares_against_invoiced_amount_in_test_mode(db, flag):
+#     # Con QVAPAY_TEST_AMOUNT la factura se cobra por 1.00 aunque el pedido valga 25.
+#     svc, invoices, payouts = _qvapay(_invoice(amount=25.0, invoiced=1.0))
 
-    with patch.object(qvapay_module.httpx, "AsyncClient", return_value=http):
-        asyncio.run(svc.create_invoice(
-            order_id=str(ORDER_ID), branch_id=str(ObjectId()), business_id=str(ObjectId()),
-            amount=25.0, description="d",
-        ))
+#     assert asyncio.run(svc.handle_webhook(_qvapay_payload("1.00"), None)) is True
 
-    stored = invoices.create.await_args.args[0]
-    assert stored.amount == 25.0
-    assert stored.invoicedAmount == 1.0
+#     invoices.mark_completed.assert_awaited_once()
+#     flag.assert_not_awaited()
+
+
+# @pytest.mark.parametrize(
+#     "status", [QvaPayInvoiceStatus.COMPLETED, QvaPayInvoiceStatus.UNDERPAID]
+# )
+# def test_qvapay_duplicate_webhooks_are_ignored(db, flag, status):
+#     svc, invoices, payouts = _qvapay(_invoice(status=status))
+
+#     assert asyncio.run(svc.handle_webhook(_qvapay_payload("25.00"), None)) is False
+
+#     invoices.mark_completed.assert_not_awaited()
+#     invoices.mark_underpaid.assert_not_awaited()
+#     payouts.create.assert_not_awaited()
+#     flag.assert_not_awaited()
+
+
+# def test_qvapay_create_invoice_stores_invoiced_amount(monkeypatch):
+#     monkeypatch.setattr(settings, "qvapay_app_id", "app")
+#     monkeypatch.setattr(settings, "qvapay_app_secret", "secret")
+#     monkeypatch.setattr(settings, "qvapay_test_amount", 1.0)
+#     response = MagicMock(status_code=200)
+#     response.json.return_value = {
+#         "app_id": "app", "amount": 1.0, "description": "d", "remote_id": str(ORDER_ID),
+#         "transaction_uuid": "uuid-1", "url": "https://qvapay.com/pay/uuid-1",
+#     }
+#     http = AsyncMock()
+#     http.post = AsyncMock(return_value=response)
+#     http.__aenter__.return_value = http
+#     svc, invoices, _ = _qvapay(None)
+#     invoices.create = AsyncMock()
+
+#     with patch.object(qvapay_module.httpx, "AsyncClient", return_value=http):
+#         asyncio.run(svc.create_invoice(
+#             order_id=str(ORDER_ID), branch_id=str(ObjectId()), business_id=str(ObjectId()),
+#             amount=25.0, description="d",
+#         ))
+
+#     stored = invoices.create.await_args.args[0]
+#     assert stored.amount == 25.0
+#     assert stored.invoicedAmount == 1.0
 
 
 # ------------------------------------------------------------------ TronDealer
@@ -242,13 +251,13 @@ def _trondealer(wallet):
     return TronDealerService(wallets_repo=wallets, payouts_repo=payouts), wallets, payouts
 
 
-def _td_payload(amount, txhash="tx-1"):
-    return TronDealerWebhookPayload(address="TADDR", amount=amount, token="USDT", txhash=txhash)
+def _td_payload(amount, txhash="tx-1", token="USDT"):
+    return TronDealerWebhookPayload(address="TADDR", amount=amount, token=token, txhash=txhash)
 
 
 def _td_call(svc, payload):
     return asyncio.run(svc.handle_webhook(
-        raw_body=b"{}", signature_header=None, client_ip=None, payload=payload
+        raw_body=b"{}", signature_header=_FIRMA, client_ip=None, payload=payload
     ))
 
 
@@ -309,3 +318,25 @@ def test_trondealer_duplicate_webhooks_are_ignored(db, flag, wallet):
     wallets.mark_underpaid.assert_not_awaited()
     payouts.create.assert_not_awaited()
     flag.assert_not_awaited()
+
+
+@pytest.mark.parametrize("token", ["SCAM", "USDC", "", "TXxxFakeContract"])
+def test_trondealer_unexpected_token_is_ignored_and_order_not_paid(db, flag, token):
+    svc, wallets, payouts = _trondealer(_wallet())
+
+    assert _td_call(svc, _td_payload("25.00", token=token)) is False
+
+    wallets.mark_completed.assert_not_awaited()
+    wallets.mark_underpaid.assert_not_awaited()
+    payouts.create.assert_not_awaited()
+    db.orders.update_one.assert_not_awaited()
+    flag.assert_not_awaited()
+
+
+@pytest.mark.parametrize("token", ["usdt", "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"])
+def test_trondealer_usdt_symbol_or_trc20_contract_counts(db, flag, token):
+    svc, wallets, payouts = _trondealer(_wallet())
+
+    assert _td_call(svc, _td_payload("25.00", token=token)) is True
+
+    wallets.mark_completed.assert_awaited_once()

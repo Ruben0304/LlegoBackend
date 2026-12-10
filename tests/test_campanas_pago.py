@@ -32,7 +32,7 @@ def test_transferencia_queda_esperando_comprobante(monkeypatch, repo):
 
 def test_stripe_se_rechaza_en_vez_de_quedar_colgada(monkeypatch, repo):
     _metodo(monkeypatch, "stripe")
-    with pytest.raises(Exception, match="billetera de la sucursal o por transferencia"):
+    with pytest.raises(Exception, match="por transferencia"):
         asyncio.run(servicio.purchase_campaign(SimpleNamespace(id="c1"), "pm1"))
     repo.assert_not_awaited()
 

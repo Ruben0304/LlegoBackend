@@ -98,7 +98,7 @@ def test_web_callback_list_is_configurable(client):
     assert rejected.status_code == 400
 
 
-def test_callback_redirects_token_to_the_whitelisted_web_url(client):
+def test_callback_redirects_code_not_token_to_the_whitelisted_web_url(client):
     state = client.get(
         "/apple/start", params={"redirect_scheme": WEB_CALLBACK}
     ).json()["state"]
@@ -108,14 +108,17 @@ def test_callback_redirects_token_to_the_whitelisted_web_url(client):
         apple_auth, "verify_id_token", return_value={"sub": "apple-sub", "email": "a@b.c"}
     ), patch.object(
         apple_auth.auth_repo, "upsert_social_user", AsyncMock(return_value=user)
-    ), patch.object(apple_auth, "create_access_token", return_value="jwt-123"):
+    ), patch.object(apple_auth, "create_access_token", return_value="jwt-123"), patch.object(
+        apple_auth.auth_code_repo, "issue", AsyncMock(return_value="code-xyz")
+    ):
         res = client.post(
             "/apple/callback", data={"state": state, "id_token": "tok", "code": "c"}
         )
 
     assert res.status_code == 303
-    # El state vuelve para que el cliente compruebe que el login lo empezó él
-    assert res.headers["location"] == f"{WEB_CALLBACK}?token=jwt-123&state={state}"
+    # El state vuelve para que el cliente compruebe que el login lo empezó él; el JWT NO viaja en la URL
+    assert res.headers["location"] == f"{WEB_CALLBACK}?code=code-xyz&state={state}"
+    assert "jwt-123" not in res.headers["location"]
     assert state not in apple_auth._pending_states
 
 

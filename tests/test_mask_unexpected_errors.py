@@ -106,7 +106,7 @@ def test_internal_failures_are_masked_but_still_logged(field):
 
     assert error.message == UNEXPECTED_ERROR_MESSAGE
     assert "campo_interno" not in error.formatted["message"]
-    assert error.formatted.get("extensions") in (None, {})
+    assert error.formatted["extensions"]["code"] == "INTERNAL_SERVER_ERROR"
     # El log (ErrorLoggingExtension) sigue viendo el fallo real.
     assert CAPTURED and CAPTURED[0] is not None
 

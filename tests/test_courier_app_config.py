@@ -181,3 +181,48 @@ def test_partial_update_keeps_other_fields(collection):
     assert result.android.current_version == "1.5"
     assert result.android.min_version == "1.1"
     assert result.release_date == datetime(2026, 10, 2)
+
+
+# --- apkSha256: checksum opcional del APK (Android) ---
+
+SHA = "ab" * 32
+
+
+def test_apk_sha256_in_schema_and_selectable():
+    op = "query { courierAppConfig { android { updateUrl apkSha256 } } appConfig { android { apkSha256 } } }"
+    assert validate(graphql_schema._schema, parse(op)) == []
+    assert "apkSha256: String" in str(graphql_schema).split("input UpdateAndroidConfigInput")[1].split("}")[0]
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [(SHA.upper(), SHA), (f"  {SHA} ", SHA), ("", None), ("   ", None)],
+)
+def test_normalize_apk_sha256(raw, expected):
+    assert config_mutations.normalize_apk_sha256(raw) == expected
+
+
+@pytest.mark.parametrize("bad", ["abc", "g" * 64, SHA + "0"])
+def test_normalize_apk_sha256_rejects_invalid(bad):
+    with pytest.raises(Exception, match="apkSha256"):
+        config_mutations.normalize_apk_sha256(bad)
+
+
+def test_apk_sha256_set_kept_and_cleared(collection):
+    mutation = config_mutations.AppConfigMutations()
+
+    def update(android):
+        return run(
+            mutation.update_courier_app_config(
+                info=_info(), input=UpdateAppConfigInput(android=android), jwt=_token("admin")
+            )
+        )
+
+    assert update(UpdateAndroidConfigInput(apk_sha256=SHA.upper())).android.apk_sha256 == SHA
+    # Un update sin apkSha256 no lo toca.
+    assert update(UpdateAndroidConfigInput(current_version="1.6")).android.apk_sha256 == SHA
+    assert run(config_queries.AppConfigQueries().courier_app_config()).android.apk_sha256 == SHA
+    # Cadena vacía lo quita.
+    assert update(UpdateAndroidConfigInput(apk_sha256="")).android.apk_sha256 is None
+    with pytest.raises(Exception, match="apkSha256"):
+        update(UpdateAndroidConfigInput(apk_sha256="xyz"))

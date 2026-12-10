@@ -92,7 +92,7 @@ def _apns_service() -> PushNotificationService:
     service.apns_configured = True
     service.fcm_configured = False
     service._get_apns_token = lambda: "fake-jwt"
-    service._get_apns_url = lambda: "https://api.sandbox.push.apple.com"
+    service._get_apns_url = lambda environment=None: "https://api.sandbox.push.apple.com"
     return service
 
 

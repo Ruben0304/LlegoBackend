@@ -94,20 +94,19 @@ def test_moneda_y_tasa_de_la_sucursal():
     assert business_mutations._tasa_sucursal(both) == 480
     with pytest.raises(Exception, match="solo aplica"):
         business_mutations._tasa_sucursal(SimpleNamespace(acceptedCurrency=SimpleNamespace(value="CUP"), exchangeRate=480))
-    assert business_mutations._moneda_sucursal(SimpleNamespace(acceptedCurrency=None, exchangeRate=None)) is None
+    assert business_mutations._moneda_sucursal(SimpleNamespace(acceptedCurrency=None, exchangeRate=None)) == "USD"
 
 
 # ---------------------------------------------------------------- webhooks
 
 
-def test_webhooks_sin_secreto_se_rechazan_fuera_de_desarrollo(monkeypatch):
-    from services.payments.qvapay_service import QvaPayService
+@pytest.mark.parametrize("entorno", ["production", "development"])
+def test_webhooks_sin_secreto_se_rechazan_en_cualquier_entorno(monkeypatch, entorno):
     from services.payments.trondealer_service import TronDealerService
 
-    monkeypatch.setattr(settings, "environment", "production")
-    monkeypatch.setattr(settings, "qvapay_webhook_secret", "")
+    monkeypatch.setattr(settings, "environment", entorno)
     monkeypatch.setattr(settings, "trondealer_webhook_secret", "")
-    for clase in (QvaPayService, TronDealerService):
+    for clase in (TronDealerService,):  # DESACTIVADO-QVAPAY: QvaPayService
         with pytest.raises(ValueError, match="sin secreto"):
             clase._verify_signature(object.__new__(clase), *([None] * (clase._verify_signature.__code__.co_argcount - 1)))
 
@@ -122,7 +121,6 @@ def test_cobro_en_efectivo_acepta_el_usuario_del_chofer(monkeypatch):
     monkeypatch.setattr(payment_service, "payment_attempts_repo", SimpleNamespace(
         get_by_id=AsyncMock(return_value=intento), confirm_delivery_cash=AsyncMock(return_value=None)))
     monkeypatch.setattr(payment_service, "_get_order", AsyncMock(return_value={"deliveryPersonId": "dp1"}))
-    monkeypatch.setattr(payment_service, "_process_cash_payment_completion", AsyncMock())
     monkeypatch.setattr(payment_service, "_complete_order_payment", AsyncMock())
     with patch("repositories.delivery_persons_repo") as repo:
         repo.get_by_user_id = AsyncMock(return_value=SimpleNamespace(id="dp1"))
