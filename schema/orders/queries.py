@@ -462,9 +462,9 @@ class OrderQuery:
         # y salga en el mapa de Panel Admin. Conserva el pedido en curso para no
         # pisar el orderId que escribe updateDeliveryLocation. Sin posición real
         # solo cuenta como en línea: no se escribe ninguna ubicación.
-        from schema.orders.mutations import _redis_set_courier_presence
+        from services.couriers.presence_store import set_courier_presence
 
-        _redis_set_courier_presence(
+        set_courier_presence(
             str(delivery_person.id),
             online=True,
             longitude=position[1] if position else None,

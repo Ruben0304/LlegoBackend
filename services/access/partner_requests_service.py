@@ -241,8 +241,8 @@ async def review_partner_request(
     ):
         courier = await delivery_persons_repo.revoke_user(user_id)
         if courier:
-            from schema.orders.mutations import _redis_set_courier_presence
-            _redis_set_courier_presence(str(courier.id), online=False)
+            from services.couriers.presence_store import set_courier_presence
+            set_courier_presence(str(courier.id), online=False)
 
     updated = await partner_requests_repo.update_status(
         request_id,

@@ -31,6 +31,7 @@ import schema.orders.queries as order_queries
 import schema.orders.subscriptions as subscriptions
 import services.couriers.courier_presence as courier_presence
 import services.couriers.courier_push as courier_push
+import services.couriers.presence_store as presence_store
 import services.orders.service as orders_module
 from domain.business_types import DeviceToken
 from domain.orders import (
@@ -652,7 +653,7 @@ def test_available_orders_poll_marks_courier_online(monkeypatch):
     monkeypatch.setattr(order_queries.orders_repo, "get_current_delivery", AsyncMock(return_value=current))
     monkeypatch.setattr(order_queries, "order_to_type", lambda o: o)
     presence = MagicMock()
-    monkeypatch.setattr(order_mutations, "_redis_set_courier_presence", presence)
+    monkeypatch.setattr(presence_store, "set_courier_presence", presence)
 
     result = run(order_queries.OrderQuery().available_orders_for_delivery(
         info=None, latitude=23.13, longitude=-82.38, jwt="token", radiusKm=30
@@ -674,7 +675,7 @@ def poll_env(monkeypatch):
     monkeypatch.setattr(order_queries.orders_repo, "get_current_delivery", AsyncMock(return_value=None))
     monkeypatch.setattr(order_queries, "order_to_type", lambda o: o)
     presence = MagicMock()
-    monkeypatch.setattr(order_mutations, "_redis_set_courier_presence", presence)
+    monkeypatch.setattr(presence_store, "set_courier_presence", presence)
     return SimpleNamespace(nearby=nearby, presence=presence)
 
 

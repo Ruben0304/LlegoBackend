@@ -1,0 +1,42 @@
+{
+  "escrituras_en_resolvers": {
+    "api/endpoints/apple_auth.py": 1,
+    "api/endpoints/device_tokens.py": 1,
+    "api/endpoints/error_logs.py": 4,
+    "api/endpoints/users.py": 1,
+    "api/routes.py": 1,
+    "schema/ads/mutations.py": 7,
+    "schema/app_config/mutations.py": 3,
+    "schema/auth/mutations.py": 3,
+    "schema/branch_likes/mutations.py": 2,
+    "schema/branch_menus/mutations.py": 3,
+    "schema/branches/mutations.py": 13,
+    "schema/business_types/mutations.py": 4,
+    "schema/businesses/mutations.py": 15,
+    "schema/businesses/queries.py": 1,
+    "schema/combos/mutations.py": 4,
+    "schema/error_logs/mutations.py": 2,
+    "schema/extensions.py": 1,
+    "schema/favorites_cart/mutations.py": 4,
+    "schema/feed/mutations.py": 2,
+    "schema/feedbacks/mutations.py": 3,
+    "schema/invitations/mutations.py": 3,
+    "schema/orders/mutations.py": 7,
+    "schema/payments/mutations.py": 1,
+    "schema/platform_banners/mutations.py": 4,
+    "schema/products/mutations.py": 3,
+    "schema/products/queries.py": 1,
+    "schema/promos/mutations.py": 2,
+    "schema/promotional_videos/mutations.py": 4,
+    "schema/showcases/mutations.py": 4,
+    "schema/surveys/mutations.py": 4,
+    "schema/tutorials/mutations.py": 4,
+    "schema/users/mutations.py": 14,
+    "schema/variant_lists/mutations.py": 4
+  },
+  "importes_hacia_arriba": {
+    "services/couriers/courier_presence.py": 1,
+    "services/couriers/delivery_service.py": 1,
+    "services/orders/notifications.py": 3
+  }
+}

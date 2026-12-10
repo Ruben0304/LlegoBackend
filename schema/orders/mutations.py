@@ -1,7 +1,6 @@
 """GraphQL mutations for Orders."""
 
-from datetime import datetime, timedelta
-import json
+from datetime import datetime
 from typing import Optional
 
 import strawberry
@@ -13,25 +12,21 @@ from strawberry.types import Info
 from domain.orders import (
     BranchDeliveryRequest,
     DeliveryRequestStatus,
-    GeoPoint,
     OrderActor,
-    OrderLocationUpdate,
     OrderStatus,
 )
 from repositories import branches_repo
 from repositories.orders_repository import (
-    COURIER_ACTIVE_ORDER_STATUSES,
     branch_delivery_requests_repo,
     delivery_persons_repo,
-    order_locations_repo,
     orders_repo,
 )
 from repositories.vehicle_repository import vehicles_repo
 from services.access.access_checker import access_checker
 from services.access.courier_access import require_courier
+from services.couriers import delivery_service
 from services.orders.service import OrderValidationError, order_service
 from utils.graphql_auth import apply_optional_jwt, require_auth, require_role
-from utils import rate_limit as _rl
 from utils.rate_limit import rate_limit_graphql
 
 # Estados a los que el negocio puede mover un pedido con updateOrderStatus. El
@@ -62,67 +57,8 @@ from .types import (
     order_to_type,
 )
 
-COURIER_PRESENCE_TTL_SECONDS = 45
-
-
-def _redis_key_courier_online(delivery_person_id: str) -> str:
-    return f"presence:courier:{delivery_person_id}:online"
-
-
-def _redis_key_courier_location(delivery_person_id: str) -> str:
-    return f"presence:courier:{delivery_person_id}:loc"
-
-
-def _redis_set_courier_presence(
-    delivery_person_id: str,
-    *,
-    online: bool,
-    longitude: Optional[float] = None,
-    latitude: Optional[float] = None,
-    order_id: Optional[str] = None,
-) -> None:
-    """
-    Best-effort presence write.
-
-    We use Redis TTL so couriers naturally "fall offline" if the app stops sending updates.
-    This function must never raise (GraphQL mutation should still work without Redis).
-    """
-    if _rl.redis_client is None:
-        return
-    try:
-        if not online:
-            _rl.redis_client.delete(
-                _redis_key_courier_online(delivery_person_id),
-                _redis_key_courier_location(delivery_person_id),
-            )
-            return
-
-        now_iso = datetime.utcnow().isoformat()
-        _rl.redis_client.setex(
-            _redis_key_courier_online(delivery_person_id),
-            COURIER_PRESENCE_TTL_SECONDS,
-            "1",
-        )
-
-        if longitude is None or latitude is None:
-            return
-
-        payload = {
-            "type": "Point",
-            "coordinates": [float(longitude), float(latitude)],
-            "timestamp": now_iso,
-        }
-        if order_id:
-            payload["orderId"] = str(order_id)
-
-        _rl.redis_client.setex(
-            _redis_key_courier_location(delivery_person_id),
-            COURIER_PRESENCE_TTL_SECONDS,
-            json.dumps(payload, default=str),
-        )
-    except Exception:
-        # Best-effort only
-        return
+# Alias: los tests y otros módulos importan el nombre antiguo.
+from services.couriers.presence_store import set_courier_presence as _redis_set_courier_presence  # noqa: E402,F401
 
 
 # Cuánto espera un segundo intento con la misma clave a que el primero cree el pedido
@@ -575,26 +511,7 @@ class OrderMutation:
 
         delivery_person = await require_courier(info, user_id)
 
-        await delivery_persons_repo.update_online_status(delivery_person.id, isOnline)
-
-        coords = None
-        try:
-            if delivery_person.currentLocation and delivery_person.currentLocation.coordinates:
-                coords = delivery_person.currentLocation.coordinates
-        except Exception:
-            coords = None
-
-        if isOnline:
-            longitude = coords[0] if coords and len(coords) >= 2 else None
-            latitude = coords[1] if coords and len(coords) >= 2 else None
-            _redis_set_courier_presence(
-                str(delivery_person.id),
-                online=True,
-                longitude=longitude,
-                latitude=latitude,
-            )
-        else:
-            _redis_set_courier_presence(str(delivery_person.id), online=False)
+        await delivery_service.set_online_status(delivery_person, isOnline)
 
         return True
 
@@ -662,66 +579,13 @@ class OrderMutation:
 
         delivery_person = await require_courier(info, user_id)
 
-        order = await orders_repo.get_by_id(input.orderId)
-        if (
-            not order
-            or order.status not in COURIER_ACTIVE_ORDER_STATUSES
-            or not order.deliveryPersonId
-            or str(order.deliveryPersonId) != str(delivery_person.id)
-        ):
-            raise GraphQLError("El pedido no está activo o no está asignado", extensions={"code": "ORDER_NOT_ACTIVE"})
-        # Revalida con un update condicional: la lectura de arriba pudo quedar vieja si
-        # el pedido se reasignó o cerró justo ahora.
-        if not await orders_repo.courier_holds_order(input.orderId, str(delivery_person.id)):
-            raise GraphQLError("El pedido no está activo o no está asignado", extensions={"code": "ORDER_NOT_ACTIVE"})
-
-        # Update delivery person location
-        await delivery_persons_repo.update_location(
-            delivery_person.id, input.longitude, input.latitude
-        )
-        await delivery_persons_repo.update_online_status(delivery_person.id, True)
-
-        _redis_set_courier_presence(
-            str(delivery_person.id),
-            online=True,
-            longitude=input.longitude,
-            latitude=input.latitude,
-            order_id=input.orderId,
-        )
-
-        # Create location update record
-        location_update = OrderLocationUpdate(
-            _id=str(ObjectId()),
-            orderId=input.orderId,
-            deliveryPersonId=delivery_person.id,
-            location=GeoPoint(
-                type="Point", coordinates=[input.longitude, input.latitude]
-            ),
-            timestamp=datetime.utcnow(),
+        await delivery_service.record_location(
+            delivery_person,
+            input.orderId,
+            input.longitude,
+            input.latitude,
             speed=input.speed,
             heading=input.heading,
-        )
-        await order_locations_repo.create(location_update)
-
-        # Emit tracking event for real-time subscription. Solo se movio el
-        # chofer: no se publica en branch_updates (branchOrderUpdated), que es
-        # para cambios de estado o de pago; la sucursal sigue al chofer por
-        # delivery_location (abajo).
-        await order_service._emit_tracking_event(order, publish_to_branch=False)
-
-        # Alimentar el canal `delivery_location:{orderId}` que consume la app de
-        # negocios para el mapa en vivo del chofer. La subscription
-        # delivery_location_updated escucha ahí; sin esto el mapa queda vacío.
-        from schema.orders.subscriptions import publish_delivery_location
-
-        await publish_delivery_location(
-            input.orderId,
-            {
-                "orderId": input.orderId,
-                "longitude": input.longitude,
-                "latitude": input.latitude,
-                "timestamp": datetime.utcnow(),
-            },
         )
 
         return True
@@ -760,22 +624,9 @@ class OrderMutation:
     ) -> OrderType:
         require_role(jwt, info, ["admin"])
 
-        estimated_minutes = input.estimatedMinutes or 30
-        estimated_time = datetime.utcnow() + timedelta(minutes=estimated_minutes)
-
-        order = await orders_repo.assign_delivery_person(
-            input.orderId, input.deliveryPersonId, estimated_time
+        order = await delivery_service.assign_manually(
+            input.orderId, input.deliveryPersonId, input.estimatedMinutes
         )
-
-        if not order:
-            raise Exception("Error al asignar repartidor")
-
-        await delivery_persons_repo.assign_order(input.deliveryPersonId, input.orderId)
-
-        # Push al chofer: nadie más le avisa de que tiene un pedido nuevo.
-        from services.couriers.courier_push import notify_courier_assigned_by_admin
-
-        await notify_courier_assigned_by_admin(order)
 
         return order_to_type(order)
 

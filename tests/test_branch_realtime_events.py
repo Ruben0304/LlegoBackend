@@ -36,6 +36,7 @@ from domain.orders import (
     OrderStatus,
     PaymentStatus,
 )
+from services.couriers import delivery_service
 from services.orders.service import OrderService
 
 BRANCH_ID = str(ObjectId())
@@ -276,15 +277,16 @@ def test_delivery_location_ping_does_not_publish_branch_order_updated(
     monkeypatch.setattr(
         mutations.delivery_persons_repo, "get_by_user_id", AsyncMock(return_value=courier)
     )
-    monkeypatch.setattr(mutations.delivery_persons_repo, "update_location", AsyncMock())
-    monkeypatch.setattr(mutations.delivery_persons_repo, "update_online_status", AsyncMock())
-    monkeypatch.setattr(mutations, "_redis_set_courier_presence", lambda *a, **k: None)
-    monkeypatch.setattr(mutations.order_locations_repo, "create", AsyncMock())
-    monkeypatch.setattr(mutations.orders_repo, "get_by_id", AsyncMock(return_value=order))
+    monkeypatch.setattr(delivery_service.delivery_persons_repo, "update_location", AsyncMock())
+    monkeypatch.setattr(delivery_service.delivery_persons_repo, "update_online_status", AsyncMock())
+    monkeypatch.setattr(delivery_service, "set_courier_presence", lambda *a, **k: None)
+    monkeypatch.setattr(delivery_service.order_locations_repo, "create", AsyncMock())
+    monkeypatch.setattr(delivery_service.orders_repo, "get_by_id", AsyncMock(return_value=order))
     monkeypatch.setattr(
         mutations.orders_repo, "courier_holds_order", AsyncMock(return_value=True)
     )
     monkeypatch.setattr(mutations, "order_service", service)
+    monkeypatch.setattr(delivery_service, "order_service", service)
     service.delivery_repo = SimpleNamespace(get_by_id=AsyncMock(return_value=None))
     tracking = AsyncMock()
     live_map = AsyncMock()
@@ -321,6 +323,7 @@ def test_delivery_location_ping_does_not_publish_branch_order_updated(
 ])
 def test_delivery_location_rejects_unassigned_before_side_effects(monkeypatch, status, assigned):
     import pytest
+
     import schema.orders.mutations as mutations
     from schema.orders.inputs import UpdateDeliveryLocationInput
 
@@ -328,9 +331,9 @@ def test_delivery_location_rejects_unassigned_before_side_effects(monkeypatch, s
     order = make_order(status, deliveryPersonId=courier.id if assigned else str(ObjectId()))
     monkeypatch.setattr(mutations, "require_auth", lambda jwt, info: USER_ID)
     monkeypatch.setattr(mutations, "require_courier", AsyncMock(return_value=courier))
-    monkeypatch.setattr(mutations.orders_repo, "get_by_id", AsyncMock(return_value=order))
+    monkeypatch.setattr(delivery_service.orders_repo, "get_by_id", AsyncMock(return_value=order))
     location = AsyncMock()
-    monkeypatch.setattr(mutations.delivery_persons_repo, "update_location", location)
+    monkeypatch.setattr(delivery_service.delivery_persons_repo, "update_location", location)
     with pytest.raises(Exception, match="no está activo") as error:
         run(mutations.OrderMutation().update_delivery_location(
             info=None, input=UpdateDeliveryLocationInput(orderId=str(order.id), latitude=23, longitude=-82), jwt="token"

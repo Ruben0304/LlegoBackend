@@ -40,6 +40,7 @@ from services.access.courier_access import (
     is_approved_courier,
     require_courier,
 )
+from services.couriers import delivery_service
 from services.orders.service import OrderService
 from utils.auth import create_access_token
 
@@ -199,9 +200,9 @@ def side_effects(monkeypatch):
     monkeypatch.setattr(queries.orders_repo, "get_awaiting_delivery_acceptance_nearby", AsyncMock(return_value=[]))
     monkeypatch.setattr(queries.orders_repo, "get_current_delivery", AsyncMock(return_value=None))
     update_location = AsyncMock()
-    monkeypatch.setattr(mutations.delivery_persons_repo, "update_location", update_location)
-    monkeypatch.setattr(mutations.delivery_persons_repo, "update_online_status", AsyncMock())
-    monkeypatch.setattr(mutations, "_redis_set_courier_presence", lambda *a, **k: None)
+    monkeypatch.setattr(delivery_service.delivery_persons_repo, "update_location", update_location)
+    monkeypatch.setattr(delivery_service.delivery_persons_repo, "update_online_status", AsyncMock())
+    monkeypatch.setattr(delivery_service, "set_courier_presence", lambda *a, **k: None)
     return SimpleNamespace(service=service, payments=payment_service, update_location=update_location)
 
 

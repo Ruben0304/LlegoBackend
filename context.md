@@ -105,6 +105,15 @@ Reglas:
 | `discovery/` | feed, ranking, taste vectors, búsqueda vectorial e indexado en Qdrant |
 | `kyc/`, `embeddings/` | KYC de efectivo y embeddings |
 
+**Límite de capas (se comprueba en CI):** `tests/test_arquitectura_capas.py` impide que (1) `services/`,
+`repositories/`, `clients/`, `utils/` y `domain/` importen de `schema/` o `api/`, y (2) que los resolvers
+escriban en repositorios (`*_repo.create/update/delete/...`). La deuda actual está en
+`tests/layering_baseline.json` (5 imports hacia arriba, 130 escrituras en 33 resolvers) y solo puede
+bajar: al mover lógica a un servicio, regenera con `python tests/test_arquitectura_capas.py`. Ejemplo ya
+hecho: `services/couriers/delivery_service.py` (presencia, ubicación en vivo y asignación manual), que
+antes vivía dentro de `schema/orders/mutations.py`; la escritura de presencia está en
+`services/couriers/presence_store.py`.
+
 `OrderService` y `PaymentService` son una sola clase hacia fuera que hereda de esos mixins; un test que
 sustituya un nombre de módulo debe parchearlo en el módulo donde se usa (`tests/orders_patch.py` lo hace
 para los de pedidos). Con `pytest` a secas no se importa `services`: usa `python -m pytest` o
